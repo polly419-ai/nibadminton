@@ -1,0 +1,2951 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Solo Badminton · 羽球独行</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  :root {
+    --bg: #0b1017;
+    --panel: rgba(12, 18, 27, 0.86);
+    --panel-solid: #111926;
+    --border: rgba(148, 179, 168, 0.28);
+    --accent: #38e59d;
+    --accent-dim: rgba(56, 229, 157, 0.16);
+    --violet: #b07cff;
+    --warn: #ffb84d;
+    --danger: #ff5c6c;
+    --text: #eef4f2;
+    --muted: #93a8a2;
+    --safe: #4ea8ff;
+    --aggr: #ff5c6c;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    touch-action: none;
+  }
+  #game-wrap { position: relative; width: 100%; height: 100%; overflow: hidden; }
+  #webgl-container { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #webgl-container canvas { display: block; width: 100%; height: 100%; }
+
+  .crt-overlay {
+    pointer-events: none; position: absolute; inset: 0; z-index: 4;
+    background: repeating-linear-gradient(0deg, rgba(0,0,0,0.045) 0px, rgba(0,0,0,0.045) 1px, transparent 1px, transparent 3px);
+    opacity: 0.35;
+  }
+
+  /* Compact Mobile-First HUD */
+  #hud {
+    position: absolute; inset: 0; z-index: 10; pointer-events: none;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: max(8px, env(safe-area-inset-top)) 10px max(8px, env(safe-area-inset-bottom));
+  }
+  .hud-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .hud-card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 6px 10px; backdrop-filter: blur(8px);
+    pointer-events: auto;
+  }
+  .score-panel { min-width: 185px; max-width: 245px; }
+  .mode-line {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    font-size: 10px; color: var(--muted); margin-bottom: 4px;
+    border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 3px;
+  }
+  .player-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 2px 0; }
+  .p-name-wrap { display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; min-width: 82px; }
+  .serve-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); opacity: 0; transition: opacity 0.2s; flex-shrink: 0; }
+  .serve-dot.active { opacity: 1; box-shadow: 0 0 8px var(--accent); }
+  .posture-pill {
+    font-size: 9px; padding: 1px 5px; border-radius: 4px; font-weight: 700;
+    border: 1px solid rgba(255,255,255,0.2); color: #dce8e4; cursor: pointer;
+  }
+  .posture-pill.safe { border-color: var(--safe); color: var(--safe); background: rgba(78,168,255,0.14); }
+  .posture-pill.aggr { border-color: var(--aggr); color: var(--aggr); background: rgba(255,92,108,0.16); }
+  .score-nums { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
+  .game-set { font-size: 11px; color: var(--muted); }
+  .pts-big { font-size: 18px; font-weight: 900; color: #fff; min-width: 22px; text-align: right; }
+
+  .bars-wrap { margin-top: 2px; display: flex; flex-direction: column; gap: 2px; }
+  .bar-track { position: relative; height: 5px; width: 100%; border-radius: 3px; background: rgba(255,255,255,0.09); overflow: hidden; }
+  .stamina-fill { height: 100%; background: linear-gradient(90deg, #27c281, #5cf2b1); transition: width 0.08s linear; }
+  .stamina-fill.low { background: linear-gradient(90deg, #ff5c6c, #ff9966); }
+  .reserve-hatch {
+    position: absolute; top: 0; right: 0; height: 100%;
+    background: repeating-linear-gradient(45deg, rgba(255,92,108,0.4), rgba(255,92,108,0.4) 3px, rgba(0,0,0,0.45) 3px, rgba(0,0,0,0.45) 6px);
+  }
+  .mom-row { display: flex; gap: 2px; height: 4px; }
+  .mom-seg { flex: 1; background: rgba(176,124,255,0.18); border-radius: 2px; overflow: hidden; }
+  .mom-seg-fill { height: 100%; width: 0%; background: var(--violet); transition: width 0.1s; }
+  .mom-seg.full .mom-seg-fill { background: #d9bdff; box-shadow: 0 0 6px var(--violet); }
+
+  .telemetry-panel { min-width: 155px; max-width: 215px; display: flex; flex-direction: column; gap: 4px; }
+  .speed-row { display: flex; justify-content: space-between; align-items: baseline; font-variant-numeric: tabular-nums; gap: 6px; }
+  .speed-val { font-size: 17px; font-weight: 900; color: var(--accent); }
+  .speed-sub { font-size: 10px; color: var(--muted); }
+  .timing-bar {
+    position: relative; height: 8px; border-radius: 4px;
+    background: linear-gradient(90deg, #ff5c6c 0%, #ffb84d 28%, #38e59d 42%, #38e59d 58%, #ffb84d 72%, #ff5c6c 100%);
+    border: 1px solid rgba(255,255,255,0.2);
+  }
+  .timing-needle {
+    position: absolute; top: -2px; width: 4px; height: 11px; border-radius: 2px;
+    background: #fff; box-shadow: 0 0 6px #000; left: 50%; transform: translateX(-50%);
+    transition: left 0.1s ease-out;
+  }
+  .timing-labels { display: flex; justify-content: space-between; font-size: 9px; color: var(--muted); }
+  .hud-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+  .mini-btn {
+    background: rgba(255,255,255,0.09); border: 1px solid var(--border); color: var(--text);
+    font-size: 10px; padding: 4px 7px; border-radius: 6px; cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .mini-btn:hover { background: rgba(56,229,157,0.18); border-color: var(--accent); }
+  .mini-btn.active { background: var(--accent); color: #08120e; font-weight: 800; border-color: var(--accent); }
+
+  /* Center Callout */
+  #callout-wrap {
+    position: absolute; top: 17%; left: 50%; transform: translateX(-50%);
+    z-index: 12; pointer-events: none; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 5px;
+    width: 90%;
+  }
+  .callout-main {
+    font-size: 22px; font-weight: 900; letter-spacing: 1.5px; text-shadow: 0 3px 14px rgba(0,0,0,0.85);
+    padding: 4px 14px; border-radius: 8px; background: rgba(10,16,24,0.78); border: 1px solid var(--border);
+    opacity: 0; transform: translateY(-6px); transition: all 0.2s;
+  }
+  .callout-main.show { opacity: 1; transform: translateY(0); }
+  .callout-sub {
+    font-size: 11px; color: #d8ebe4; background: rgba(10,16,24,0.82); padding: 3px 10px;
+    border-radius: 5px; opacity: 0; transition: opacity 0.2s;
+  }
+  .callout-sub.show { opacity: 1; }
+
+  #challenge-prompt {
+    position: absolute; top: 28%; left: 50%; transform: translateX(-50%);
+    z-index: 15; display: none; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center;
+    background: rgba(15, 23, 36, 0.94); border: 1px solid var(--warn);
+    padding: 8px 12px; border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,0.5);
+  }
+  #challenge-prompt.show { display: flex; }
+
+  /* Spectate Controls Bar */
+  #spectate-bar {
+    position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+    z-index: 16; display: none; flex-direction: column; align-items: center; gap: 6px;
+    width: min(640px, 94vw);
+  }
+  #spectate-bar.show { display: flex; }
+  .commentary-box {
+    width: 100%; background: rgba(12,18,28,0.92); border: 1px solid var(--border);
+    border-radius: 9px; padding: 8px 12px; font-size: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .crowd-controls { display: flex; gap: 5px; flex-wrap: wrap; justify-content: center; }
+
+  /* =========================================================
+     MOBILE-FIRST FLOATING JOYSTICK + PRESS-AND-SWIPE SHOT ARC
+     ========================================================= */
+  #mobile-controls {
+    position: absolute; inset: 0; z-index: 13; pointer-events: none;
+    display: flex; justify-content: space-between; align-items: flex-end;
+    padding: 0 14px max(16px, env(safe-area-inset-bottom));
+  }
+  #mobile-controls.hidden { display: none; }
+
+  /* Left Virtual Analog Joystick Zone */
+  #joy-zone {
+    pointer-events: auto; position: relative;
+    width: 148px; height: 148px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.02) 70%, transparent 100%);
+    border: 1.5px solid rgba(255,255,255,0.16);
+    display: flex; align-items: center; justify-content: center;
+    touch-action: none;
+  }
+  #joy-ring {
+    width: 112px; height: 112px; border-radius: 50%;
+    border: 1px dashed rgba(56,229,157,0.32); pointer-events: none;
+  }
+  #joy-knob {
+    position: absolute; width: 52px; height: 52px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, rgba(56,229,157,0.85), rgba(16,120,84,0.85));
+    border: 2px solid rgba(255,255,255,0.7);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.45);
+    pointer-events: none; transform: translate(0px, 0px);
+    display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; color: #051610;
+  }
+
+  /* Right Ergonomic Shot Cluster (Press & Swipe to Aim!) */
+  .right-pad {
+    pointer-events: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+  }
+  .sub-action-row { display: flex; gap: 8px; align-items: center; }
+  .pill-touch {
+    height: 36px; padding: 0 12px; border-radius: 99px;
+    background: rgba(16, 24, 36, 0.82); border: 1.5px solid var(--border);
+    color: #eef4f2; font-size: 11px; font-weight: 800; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+    touch-action: none; transition: transform 0.08s, background 0.12s;
+  }
+  .pill-touch.violet.active { background: var(--violet); color: #120624; border-color: #e9d5ff; box-shadow: 0 0 14px rgba(176,124,255,0.65); }
+  .pill-touch:active { transform: scale(0.93); }
+
+  .shot-grid {
+    display: grid; grid-template-columns: repeat(2, 74px); grid-template-rows: repeat(2, 68px); gap: 8px;
+  }
+  .shot-btn {
+    position: relative; border-radius: 18px;
+    background: rgba(15, 23, 35, 0.82); border: 2px solid rgba(148,179,168,0.38);
+    color: #fff; font-weight: 900; font-size: 14px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    cursor: pointer; touch-action: none;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.4);
+    transition: transform 0.08s, border-color 0.12s, background 0.12s;
+  }
+  .shot-btn small { font-size: 9px; font-weight: 600; color: var(--muted); }
+  .shot-btn.smash-btn { border-color: rgba(255, 92, 108, 0.65); background: rgba(45, 16, 24, 0.84); }
+  .shot-btn.clear-btn { border-color: rgba(56, 229, 157, 0.6); }
+  .shot-btn.drop-btn { border-color: rgba(255, 184, 77, 0.6); }
+  .shot-btn.net-btn { border-color: rgba(78, 168, 255, 0.6); }
+  .shot-btn.holding {
+    transform: scale(0.94); border-color: var(--accent);
+    background: rgba(56, 229, 157, 0.28); box-shadow: 0 0 20px rgba(56,229,157,0.45);
+  }
+  .shot-btn.holding.mod {
+    border-color: var(--violet); background: rgba(176, 124, 255, 0.32);
+    box-shadow: 0 0 22px rgba(176,124,255,0.6);
+  }
+  .swipe-hint {
+    font-size: 10px; color: rgba(216,235,228,0.75); background: rgba(10,16,24,0.68);
+    padding: 2px 8px; border-radius: 99px; pointer-events: none;
+  }
+
+  /* One-tap Serve Floating Button */
+  #serve-fab {
+    position: absolute; bottom: 185px; left: 50%; transform: translateX(-50%);
+    z-index: 15; display: none;
+    background: linear-gradient(135deg, #38e59d, #10b981); color: #051610;
+    border: 2px solid #fff; border-radius: 99px; padding: 10px 26px;
+    font-size: 15px; font-weight: 900; letter-spacing: 1px;
+    box-shadow: 0 8px 26px rgba(56,229,157,0.45); cursor: pointer;
+    animation: pulseServe 1.4s infinite;
+  }
+  #serve-fab.show { display: block; }
+  @keyframes pulseServe {
+    0%, 100% { transform: translateX(-50%) scale(1); }
+    50% { transform: translateX(-50%) scale(1.05); }
+  }
+
+  /* Desktop Keyboard Hint (hidden on touch/narrow) */
+  .key-strip {
+    position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 11;
+    background: rgba(12,18,26,0.78); border: 1px solid var(--border); border-radius: 7px;
+    padding: 4px 10px; font-size: 10px; color: var(--muted); display: flex; gap: 8px;
+    pointer-events: none; white-space: nowrap;
+  }
+  .kbd {
+    display: inline-block; padding: 1px 4px; border-radius: 3px;
+    background: rgba(255,255,255,0.12); color: #fff; font-weight: 700; font-size: 9px; margin-right: 2px;
+  }
+  @media (max-width: 960px) { .key-strip { display: none; } }
+
+  /* Modals */
+  .modal-backdrop {
+    position: absolute; inset: 0; z-index: 30;
+    background: rgba(7, 11, 17, 0.78); backdrop-filter: blur(6px);
+    display: none; align-items: center; justify-content: center; padding: 10px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .menu-shell {
+    width: min(900px, 96vw); max-height: 92vh; overflow-y: auto;
+    background: var(--panel-solid); border: 1px solid var(--border);
+    border-radius: 14px; padding: 16px 18px; box-shadow: 0 20px 60px rgba(0,0,0,0.65);
+  }
+  .brand-header {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+    border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px; margin-bottom: 12px;
+  }
+  .brand-title { font-size: 21px; font-weight: 900; letter-spacing: 0.8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .brand-badge {
+    font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 99px;
+    background: var(--accent-dim); color: var(--accent); border: 1px solid rgba(56,229,157,0.4);
+  }
+  .profile-chip {
+    display: flex; align-items: center; gap: 10px; font-size: 12px;
+    background: rgba(255,255,255,0.05); padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
+  }
+  .nav-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .tab-btn {
+    background: rgba(255,255,255,0.05); border: 1px solid var(--border); color: var(--muted);
+    padding: 7px 12px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .tab-btn.active { background: var(--accent); color: #07130e; border-color: var(--accent); font-weight: 800; }
+  .tab-pane { display: none; }
+  .tab-pane.active { display: block; }
+
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(245px, 1fr)); gap: 10px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+
+  .rival-card, .mode-card {
+    background: rgba(255,255,255,0.035); border: 1px solid var(--border); border-radius: 10px;
+    padding: 11px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .rival-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .rival-rank { font-size: 10px; font-weight: 800; color: var(--warn); background: rgba(255,184,77,0.12); padding: 2px 7px; border-radius: 4px; }
+  .rival-name { font-size: 15px; font-weight: 800; }
+  .rival-meta { font-size: 11px; color: var(--muted); }
+  .rival-desc { font-size: 12px; color: #cddcd7; line-height: 1.45; }
+  .stat-bars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; font-size: 10px; color: var(--muted); }
+  .mini-meter { height: 4px; background: rgba(255,255,255,0.1); border-radius: 2px; margin-top: 2px; overflow: hidden; }
+  .mini-meter > div { height: 100%; background: var(--accent); }
+
+  .primary-btn {
+    background: var(--accent); color: #07140e; border: none; border-radius: 8px;
+    padding: 8px 14px; font-size: 13px; font-weight: 800; cursor: pointer;
+  }
+  .secondary-btn {
+    background: rgba(255,255,255,0.08); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .match-opts {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    background: rgba(255,255,255,0.03); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; font-size: 12px;
+  }
+  .match-opts label { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+  .match-opts select, .match-opts input[type="text"] {
+    background: #0b111a; color: #fff; border: 1px solid var(--border); border-radius: 5px; padding: 4px 7px; font-size: 12px;
+  }
+
+  .leaderboard-table, .guide-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+  .leaderboard-table th, .leaderboard-table td, .guide-table th, .guide-table td {
+    text-align: left; padding: 6px 7px; border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .leaderboard-table th, .guide-table th { color: var(--accent); }
+  .leaderboard-table tr.me { background: rgba(56,229,157,0.12); font-weight: 700; }
+
+  #hawkeye-canvas { width: 100%; max-width: 440px; height: 210px; border-radius: 8px; border: 1px solid var(--border); background: #0a1412; display: block; margin: 10px auto; }
+  #toast {
+    position: absolute; top: 64px; left: 50%; transform: translateX(-50%);
+    z-index: 45; background: rgba(15,24,34,0.95); border: 1px solid var(--accent);
+    color: #fff; padding: 6px 14px; border-radius: 8px; font-size: 12px; font-weight: 700;
+    opacity: 0; pointer-events: none; transition: opacity 0.2s; white-space: nowrap;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div id="game-wrap">
+  <div id="webgl-container"></div>
+  <div class="crt-overlay"></div>
+  <div id="toast"></div>
+
+  <!-- Live HUD -->
+  <div id="hud">
+    <div class="hud-top">
+      <div class="hud-card score-panel">
+        <div class="mode-line">
+          <span id="hud-mode-label">热身展示</span>
+          <span id="hud-court-label">全英复古馆</span>
+        </div>
+        <div class="player-row">
+          <div class="p-name-wrap">
+            <span id="p1-serve-dot" class="serve-dot active"></span>
+            <span id="p1-name-hud">你</span>
+            <span id="p1-posture-pill" class="posture-pill" title="点击切换站姿">常规</span>
+          </div>
+          <div class="score-nums">
+            <span id="p1-games" class="game-set">0局</span>
+            <span id="p1-pts" class="pts-big">00</span>
+          </div>
+        </div>
+        <div class="bars-wrap">
+          <div class="bar-track">
+            <div id="p1-stam" class="stamina-fill" style="width:100%"></div>
+            <div id="p1-res" class="reserve-hatch" style="width:0%"></div>
+          </div>
+          <div id="p1-mom-row" class="mom-row"></div>
+        </div>
+
+        <div class="player-row" style="margin-top:6px;">
+          <div class="p-name-wrap">
+            <span id="p2-serve-dot" class="serve-dot"></span>
+            <span id="p2-name-hud">安东森</span>
+            <span id="p2-posture-pill" class="posture-pill">常规</span>
+          </div>
+          <div class="score-nums">
+            <span id="p2-games" class="game-set">0局</span>
+            <span id="p2-pts" class="pts-big">00</span>
+          </div>
+        </div>
+        <div class="bars-wrap">
+          <div class="bar-track">
+            <div id="p2-stam" class="stamina-fill" style="width:100%"></div>
+            <div id="p2-res" class="reserve-hatch" style="width:0%"></div>
+          </div>
+          <div id="p2-mom-row" class="mom-row"></div>
+        </div>
+      </div>
+
+      <div class="hud-card telemetry-panel">
+        <div class="speed-row">
+          <span class="speed-val"><span id="hud-speed">0</span> <small style="font-size:10px;">km/h</small></span>
+          <span class="speed-sub">连拍 <strong id="hud-rally" style="color:#fff;">0</strong> · 极速 <strong id="hud-top-speed" style="color:#fff;">0</strong></span>
+        </div>
+        <div class="timing-bar"><div id="timing-needle" class="timing-needle"></div></div>
+        <div class="timing-labels">
+          <span>早</span>
+          <span id="timing-text" style="color:var(--accent);font-weight:700;">按住击球并滑动瞄准</span>
+          <span>晚</span>
+        </div>
+        <div id="practice-extra" style="display:none; font-size:10px; color:var(--muted); justify-content:space-between;">
+          <span>目标 <strong id="hud-targets" style="color:var(--accent)">0/0</strong></span>
+          <span>准度 <strong id="hud-acc" style="color:#fff">--</strong></span>
+        </div>
+        <div class="hud-actions">
+          <button id="btn-menu" class="mini-btn">菜单</button>
+          <button id="btn-cam" class="mini-btn">视角</button>
+          <button id="btn-slow" class="mini-btn">慢镜</button>
+          <button id="btn-replay" class="mini-btn">回放</button>
+          <button id="btn-touch-toggle" class="mini-btn active">触屏</button>
+          <button id="btn-mute" class="mini-btn">音效:开</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Center Callouts -->
+  <div id="callout-wrap">
+    <div id="callout-main" class="callout-main">READY</div>
+    <div id="callout-sub" class="callout-sub"></div>
+  </div>
+
+  <!-- One-Tap Serve Button for Mobile -->
+  <button id="serve-fab">点击发球</button>
+
+  <!-- Hawk-Eye / Armchair Judge Prompt -->
+  <div id="challenge-prompt">
+    <span id="challenge-prompt-text" style="font-size:12px;font-weight:700;color:var(--warn);">压线球！可申请鹰眼挑战</span>
+    <button id="btn-challenge-yes" class="primary-btn" style="padding:5px 10px;font-size:12px;">挑战 (V)</button>
+    <button id="btn-challenge-alt" class="secondary-btn" style="padding:5px 10px;font-size:12px;display:none;">判界外 (2)</button>
+  </div>
+
+  <!-- Mobile-First Analog Joystick + Press-and-Swipe Shot Controls -->
+  <div id="mobile-controls">
+    <div id="joy-zone">
+      <div id="joy-ring"></div>
+      <div id="joy-knob">移动</div>
+    </div>
+
+    <div class="right-pad">
+      <div class="swipe-hint" id="swipe-hint">按住击球键并滑动可瞄准落点</div>
+      <div class="sub-action-row">
+        <button id="m-posture" class="pill-touch">站姿:常规</button>
+        <button id="m-shift" class="pill-touch violet">气势变招</button>
+        <button id="m-lunge" class="pill-touch">弓步/鱼跃</button>
+        <button id="m-trick" class="pill-touch">花式</button>
+      </div>
+      <div class="shot-grid">
+        <button class="shot-btn clear-btn" data-shot="clear">高远<small>划动瞄准</small></button>
+        <button class="shot-btn smash-btn" data-shot="smash">杀球<small>重扣/平抽</small></button>
+        <button class="shot-btn drop-btn" data-shot="drop">吊球<small>劈吊网前</small></button>
+        <button class="shot-btn net-btn" data-shot="net">搓/挑<small>贴网/高挑</small></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Spectate Controls Bar -->
+  <div id="spectate-bar">
+    <div class="commentary-box">
+      <span id="spectate-ticker">解说席：两位顶尖选手正在热身，比赛即将开始。</span>
+      <span id="spectate-crowd-mood" style="font-size:11px;color:var(--accent);white-space:nowrap;">现场热度 62%</span>
+    </div>
+    <div class="crowd-controls">
+      <button class="mini-btn" id="spec-clap">鼓掌 (Space)</button>
+      <button class="mini-btn" id="spec-cheer1">支持近端 (1)</button>
+      <button class="mini-btn" id="spec-cheer2">支持远端 (2)</button>
+      <button class="mini-btn" id="spec-ooh">惊呼 Ooh! (3)</button>
+      <button class="mini-btn" id="spec-cam">切导播镜头 (C)</button>
+      <button class="mini-btn" id="spec-exit">返回大厅</button>
+    </div>
+  </div>
+
+  <!-- Desktop Key Hint Strip -->
+  <div class="key-strip">
+    <span><span class="kbd">WASD</span>移动</span>
+    <span><span class="kbd">J</span>高远</span>
+    <span><span class="kbd">K</span>杀球</span>
+    <span><span class="kbd">L</span>吊球</span>
+    <span><span class="kbd">I</span>搓/挑</span>
+    <span><span class="kbd">Shift</span>变招</span>
+    <span><span class="kbd">Space</span>弓步/双击鱼跃</span>
+    <span><span class="kbd">Tab</span>站姿</span>
+  </div>
+
+  <!-- Main Menu / Pause Modal -->
+  <div id="menu-modal" class="modal-backdrop open">
+    <div class="menu-shell">
+      <div class="brand-header">
+        <div>
+          <div class="brand-title">
+            <span>SOLO BADMINTON · 羽球独行</span>
+            <span class="brand-badge">手机触屏 · 多关节 3D</span>
+          </div>
+          <div style="font-size:11px;color:var(--muted);margin-top:3px;">
+            虚拟摇杆 + 按住滑屏瞄准 + 智能步法辅助 · 2026年12月世界羽联名将对抗
+          </div>
+        </div>
+        <div class="profile-chip">
+          <div>
+            <div style="font-weight:800;color:#fff;" id="prof-name">羽球旅人</div>
+            <div style="font-size:11px;color:var(--accent);" id="prof-tier">蓝羽 · ELO 1200</div>
+          </div>
+          <button id="btn-resume" class="primary-btn" style="display:none;">继续比赛</button>
+        </div>
+      </div>
+
+      <div class="nav-tabs" id="menu-tabs">
+        <button class="tab-btn active" data-tab="rivals">世界名将挑战</button>
+        <button class="tab-btn" data-tab="practice">自由练习</button>
+        <button class="tab-btn" data-tab="drills">专项特训</button>
+        <button class="tab-btn" data-tab="online">排位 / 联机 / 观战</button>
+        <button class="tab-btn" data-tab="settings">设置与手感</button>
+      </div>
+
+      <!-- TAB 1: RIVALS -->
+      <div id="tab-rivals" class="tab-pane active">
+        <div class="match-opts">
+          <label>赛制
+            <select id="opt-points">
+              <option value="11" selected>11分速战</option>
+              <option value="21">21分标准</option>
+            </select>
+          </label>
+          <label>局数
+            <select id="opt-games">
+              <option value="1" selected>单局决胜</option>
+              <option value="3">三局两胜</option>
+            </select>
+          </label>
+          <label>操控辅助
+            <select id="opt-timing-quick">
+              <option value="assisted" selected>智能顺滑（推荐手机）</option>
+              <option value="manual">硬核手动（卡绿环）</option>
+            </select>
+          </label>
+          <span style="color:var(--muted);margin-left:auto;">已击败：<strong id="rivals-beaten-count" style="color:var(--accent);">0/8</strong></span>
+        </div>
+        <div id="rivals-grid" class="grid-2"></div>
+      </div>
+
+      <!-- TAB 2: PRACTICE -->
+      <div id="tab-practice" class="tab-pane">
+        <div class="grid-3">
+          <div class="mode-card">
+            <div class="rival-name">自由对拉热身</div>
+            <div class="rival-desc">发球机稳定喂出高球，配合绿色落地提示环，几秒钟就能上手滑屏瞄准。</div>
+            <button class="primary-btn" data-practice="steady">开始热身</button>
+          </div>
+          <div class="mode-card">
+            <div class="rival-name">四角拉吊特训</div>
+            <div class="rival-desc">发球机轮流调动前后左右四角，感受启动步、弓步与体能分配。</div>
+            <button class="primary-btn" data-practice="corners">开始四角拉吊</button>
+          </div>
+          <div class="mode-card">
+            <div class="rival-name">网前小球搓放</div>
+            <div class="rival-desc">高频贴网短球，练习点按搓球与气势滚网球，体验贴网急坠。</div>
+            <button class="primary-btn" data-practice="net">开始网前练习</button>
+          </div>
+          <div class="mode-card">
+            <div class="rival-name">后场连续重杀</div>
+            <div class="rival-desc">不断挑起半场高球，开启气势变招尽情体验起跳剪刀脚重杀！</div>
+            <button class="primary-btn" data-practice="smash">开始杀球雷达</button>
+          </div>
+          <div class="mode-card">
+            <div class="rival-name">实战随机喂球</div>
+            <div class="rival-desc">混合平抽、吊球、高远与网前球，附带命中率统计。</div>
+            <button class="primary-btn" data-practice="random">开始实战喂球</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: DRILLS -->
+      <div id="tab-drills" class="tab-pane">
+        <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">把球打进对面发光绿色目标环即可推进进度，通关解锁专属徽章。</div>
+        <div id="drills-grid" class="grid-2"></div>
+      </div>
+
+      <!-- TAB 4: ONLINE / RANKED / SPECTATE -->
+      <div id="tab-online" class="tab-pane">
+        <div style="background:rgba(56,229,157,0.08);border:1px solid rgba(56,229,157,0.3);border-radius:8px;padding:8px 10px;font-size:11px;color:#d6eee5;margin-bottom:10px;">
+          当前为单文件前端预览版本，无法连接私人后端服务器进行跨设备实时联网对战；排位天梯、同屏双人、6位种子房间码与看台实时观战均可直接游玩。
+        </div>
+        <div class="grid-2">
+          <div class="mode-card">
+            <div class="rival-top">
+              <div class="rival-name">排位天梯赛</div>
+              <span class="rival-rank" id="ranked-elo-badge">ELO 1200</span>
+            </div>
+            <div class="rival-desc">复刻 Solo Squash 排位规则：自动匹配相近分段的机器人对手，每场按 K=32 实时升降积分，晋升蓝羽→红羽→黄羽→双黄羽段位。</div>
+            <button id="btn-start-ranked" class="primary-btn">匹配排位赛（11分三局两胜）</button>
+          </div>
+
+          <div class="mode-card">
+            <div class="rival-top">
+              <div class="rival-name">看台观战席 · 沙发裁判</div>
+              <span class="rival-rank">LIVE 3D</span>
+            </div>
+            <div class="rival-desc">坐上中央球场前排观看两位世界顶尖选手实时对决，鼓掌喝彩并在压线球时参与沙发裁判投票。</div>
+            <div style="display:flex;gap:6px;align-items:center;margin:4px 0;">
+              <select id="spec-p1" style="flex:1;background:#0b111a;color:#fff;border:1px solid var(--border);border-radius:5px;padding:4px;"></select>
+              <span style="font-size:11px;color:var(--muted);">VS</span>
+              <select id="spec-p2" style="flex:1;background:#0b111a;color:#fff;border:1px solid var(--border);border-radius:5px;padding:4px;"></select>
+            </div>
+            <button id="btn-start-spectate" class="primary-btn">进入看台观战</button>
+          </div>
+
+          <div class="mode-card">
+            <div class="rival-name">同屏双人键盘对战</div>
+            <div class="rival-desc">桌面端同屏双人切磋：1P 用 WASD + J/K/L/I，2P 用方向键 + N/M/,/.。</div>
+            <button id="btn-start-local2p" class="primary-btn">开启同屏双人对战</button>
+          </div>
+
+          <div class="mode-card">
+            <div class="rival-name">6位房间挑战码</div>
+            <div class="rival-desc">生成专属挑战码发给好友，在相同球馆、风向与对手配置下比拼比分。</div>
+            <div style="display:flex;gap:6px;margin-top:4px;">
+              <input id="room-code-input" type="text" maxlength="6" placeholder="输入或生成6位码" style="flex:1;background:#0b111a;color:#fff;border:1px solid var(--border);border-radius:5px;padding:6px 8px;text-transform:uppercase;font-weight:700;letter-spacing:2px;">
+              <button id="btn-gen-code" class="secondary-btn" style="padding:6px 10px;">生成</button>
+              <button id="btn-join-code" class="primary-btn" style="padding:6px 10px;">开打</button>
+            </div>
+          </div>
+        </div>
+
+        <div style="margin-top:12px;">
+          <div style="font-size:13px;font-weight:800;margin-bottom:4px;">当前赛季排位天梯榜</div>
+          <table class="leaderboard-table">
+            <thead><tr><th>排名</th><th>选手</th><th>段位</th><th>胜/负</th><th>积分</th></tr></thead>
+            <tbody id="leaderboard-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 5: SETTINGS -->
+      <div id="tab-settings" class="tab-pane">
+        <div class="grid-2">
+          <div class="mode-card">
+            <div class="rival-name">操控与视觉偏好</div>
+            <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;font-size:12px;">
+              <label style="display:flex;justify-content:space-between;align-items:center;">
+                <span>球员昵称</span>
+                <input id="set-name" type="text" maxlength="12" value="羽球旅人" style="background:#0b111a;color:#fff;border:1px solid var(--border);border-radius:5px;padding:4px 8px;width:140px;">
+              </label>
+              <label style="display:flex;justify-content:space-between;align-items:center;">
+                <span>挥拍时机模式</span>
+                <select id="set-timing" style="background:#0b111a;color:#fff;border:1px solid var(--border);border-radius:5px;padding:4px 8px;width:140px;">
+                  <option value="assisted">智能顺滑（自动等绿环）</option>
+                  <option value="manual">硬核手动（松手即挥）</option>
+                </select>
+              </label>
+              <label style="display:flex;justify-content:space-between;align-items:center;">
+                <span>自动小步贴近来球</span>
+                <select id="set-autolunge" style="background:#0b111a;color:#fff;border:1px solid var(--border);border-radius:5px;padding:4px 8px;width:140px;">
+                  <option value="on">开启（手机强推）</option>
+                  <option value="off">关闭（纯手动跑位）</option>
+                </select>
+              </label>
+              <label style="display:flex;justify-content:space-between;align-items:center;">
+                <span>球馆主题</span>
+                <select id="set-court" style="background:#0b111a;color:#fff;border:1px solid var(--border);border-radius:5px;padding:4px 8px;width:140px;">
+                  <option value="0">全英复古馆</option>
+                  <option value="1">东京夜战馆</option>
+                  <option value="2">社区木地板</option>
+                  <option value="3">玻璃中央球场</option>
+                </select>
+              </label>
+              <label style="display:flex;justify-content:space-between;align-items:center;">
+                <span>球衣配色</span>
+                <select id="set-kit" style="background:#0b111a;color:#fff;border:1px solid var(--border);border-radius:5px;padding:4px 8px;width:140px;"></select>
+              </label>
+            </div>
+          </div>
+
+          <div class="mode-card">
+            <div class="rival-name">手机操控指南（学自 Solo Squash）</div>
+            <table class="guide-table">
+              <thead><tr><th>操作</th><th>效果</th></tr></thead>
+              <tbody>
+                <tr><td><strong>左摇杆</strong></td><td>360° 顺滑移动；跑向地面绿色落点环附近即可准备回球</td></tr>
+                <tr><td><strong>按住击球键 + 滑动</strong></td><td>按住高远/杀球/吊球/搓球后，手指向左右上下滑动可实时控制对面落点靶心！</td></tr>
+                <tr><td><strong>智能顺滑模式</strong></td><td>提前按下击球键会自动蓄力、小步贴近并在绿环最佳时机自动挥拍，绝不挥空</td></tr>
+                <tr><td><strong>气势变招</strong></td><td>点亮紫色「气势变招」再挥拍：起跳剪刀脚重杀、停顿假动作劈吊、滚网旋转球</td></tr>
+                <tr><td><strong>弓步 / 双击鱼跃</strong></td><td>单点弓步大跨步救球；快速连点两下飞身鱼跃救极限球</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hawk-Eye Modal -->
+  <div id="hawkeye-modal" class="modal-backdrop">
+    <div class="menu-shell" style="max-width:500px;text-align:center;">
+      <div style="font-size:17px;font-weight:900;color:var(--accent);">HAWK-EYE · 鹰眼落点回放</div>
+      <div id="hawkeye-sub" style="font-size:12px;color:var(--muted);margin-top:4px;">正在回放压线轨迹...</div>
+      <canvas id="hawkeye-canvas" width="440" height="210"></canvas>
+      <div id="hawkeye-verdict" style="font-size:20px;font-weight:900;margin:8px 0;"></div>
+      <button id="btn-hawkeye-close" class="primary-btn">继续比赛</button>
+    </div>
+  </div>
+
+  <!-- Post-Match Report Modal -->
+  <div id="report-modal" class="modal-backdrop">
+    <div class="menu-shell" style="max-width:520px;">
+      <div style="font-size:20px;font-weight:900;text-align:center;" id="rep-title">比赛结束</div>
+      <div style="font-size:13px;color:var(--accent);text-align:center;margin:4px 0 12px;" id="rep-score-line"></div>
+      <div id="rep-stats-grid" class="grid-2" style="margin-bottom:12px;"></div>
+      <div id="rep-unlock-banner" style="display:none;background:var(--accent-dim);border:1px solid var(--accent);border-radius:7px;padding:8px 12px;font-size:12px;color:var(--accent);margin-bottom:12px;text-align:center;font-weight:700;"></div>
+      <div style="display:flex;justify-content:center;gap:10px;">
+        <button id="btn-rep-rematch" class="primary-btn">再来一局</button>
+        <button id="btn-rep-menu" class="secondary-btn">返回主菜单</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  /* =========================================================
+     1. GROUNDED DATA: DEC 2026 BWF WORLD RANKINGS
+     ========================================================= */
+  const RIVALS = [
+    {
+      id: 'antonsen', name: '安东森', en: 'Anders Antonsen', country: 'DEN', rank: '男单 #1', points: '93,405',
+      posture: 'normal', jersey: '#d92b3a', accent: '#ffffff', shorts: '#181e29', hair: '#b8864b', skin: '#f2c7a5',
+      style: '全面拉吊与节奏变速大师，擅长头顶突击与多拍控场。',
+      speed: 5.2, reaction: 0.16, accuracy: 0.88, smashFreq: 0.34, deception: 0.32, staminaMul: 1.08,
+      kitName: '丹麦炽红战袍'
+    },
+    {
+      id: 'kunlavut', name: '昆拉武特', en: 'Kunlavut Vitidsarn', country: 'THA', rank: '男单 #2', points: '90,485',
+      posture: 'safe', jersey: '#2563eb', accent: '#fbbf24', shorts: '#0f172a', hair: '#18181b', skin: '#dfb18c',
+      style: '铜墙铁壁型防反专家，稳健站姿、体能储备极厚，专磨失误。',
+      speed: 5.1, reaction: 0.15, accuracy: 0.91, smashFreq: 0.22, deception: 0.28, staminaMul: 1.25,
+      kitName: '曼谷深蓝防反服'
+    },
+    {
+      id: 'lanier', name: '拉尼尔', en: 'Alex Lanier', country: 'FRA', rank: '男单 #4', points: '85,045',
+      posture: 'aggr', jersey: '#1d4ed8', accent: '#ef4444', shorts: '#f8fafc', hair: '#5a3d28', skin: '#f3c9a8',
+      style: '法国暴力进攻新星，激进站姿，高频起跳重杀压迫力极强。',
+      speed: 5.3, reaction: 0.18, accuracy: 0.83, smashFreq: 0.52, deception: 0.20, staminaMul: 0.95,
+      kitName: '巴黎三色风暴'
+    },
+    {
+      id: 'choutc', name: '周天成', en: 'Chou Tien Chen', country: 'TPE', rank: '男单 #6', points: '83,330',
+      posture: 'normal', jersey: '#0891b2', accent: '#38bdf8', shorts: '#111827', hair: '#161616', skin: '#eac09e',
+      style: '钢铁意志代表，极擅极限弓步与鱼跃救球，网前过渡细腻。',
+      speed: 5.0, reaction: 0.16, accuracy: 0.87, smashFreq: 0.32, deception: 0.26, staminaMul: 1.20,
+      kitName: '台北青锋战衣'
+    },
+    {
+      id: 'naraoka', name: '奈良冈功大', en: 'Kodai Naraoka', country: 'JPN', rank: '男单 #10', points: '70,990',
+      posture: 'safe', jersey: '#e11d48', accent: '#fde047', shorts: '#18181b', hair: '#18181b', skin: '#f0c6a4',
+      style: '极致拉吊磨王，高频高远球与网前小球持续拉扯你的体能条。',
+      speed: 5.05, reaction: 0.15, accuracy: 0.90, smashFreq: 0.16, deception: 0.30, staminaMul: 1.30,
+      kitName: '东京磨王绯红'
+    },
+    {
+      id: 'shiyuqi', name: '石宇奇', en: 'Shi Yu Qi', country: 'CHN', rank: '男单 #11', points: '70,525',
+      posture: 'aggr', jersey: '#dc2626', accent: '#facc15', shorts: '#111111', hair: '#141414', skin: '#efc4a1',
+      style: '进攻节拍与停顿假动作大师，高频滑板劈吊与直线重杀骗重心。',
+      speed: 5.2, reaction: 0.14, accuracy: 0.89, smashFreq: 0.42, deception: 0.48, staminaMul: 1.02,
+      kitName: '国羽金红主场'
+    },
+    {
+      id: 'anseyoung', name: '安洗莹', en: 'An Se Young', country: 'KOR', rank: '女单 #1', points: 'BWF #1',
+      posture: 'safe', jersey: '#f4f4f5', accent: '#2563eb', shorts: '#1e293b', hair: '#1a1a1a', skin: '#f4ccb0',
+      style: '全覆盖零失误防守机器，步法衔接极快，几乎不送非受迫性失误。',
+      speed: 5.25, reaction: 0.14, accuracy: 0.93, smashFreq: 0.24, deception: 0.32, staminaMul: 1.28,
+      kitName: '首尔纯白王者'
+    },
+    {
+      id: 'yamaguchi', name: '山口茜', en: 'Akane Yamaguchi', country: 'JPN', rank: '女单 #2', points: 'BWF #2',
+      posture: 'aggr', jersey: '#9333ea', accent: '#f472b6', shorts: '#0f172a', hair: '#1b1b1b', skin: '#f1c6a6',
+      style: '高速拉吊与二次启动闪电战，高频平高球突击压迫底线。',
+      speed: 5.35, reaction: 0.14, accuracy: 0.88, smashFreq: 0.30, deception: 0.36, staminaMul: 1.15,
+      kitName: '日本紫电快攻'
+    }
+  ];
+
+  const COURTS = [
+    { name: '全英复古馆', mat: 0x1b6b54, surround: 0x3b2a22, bg: 0x111923, fog: 0x111923, line: 0xf4f7f5, light: 0xfff6e5 },
+    { name: '东京夜战馆', mat: 0x145e63, surround: 0x111827, bg: 0x090e18, fog: 0x090e18, line: 0xe6fffa, light: 0xdbeafe },
+    { name: '社区木地板', mat: 0xa67346, surround: 0x7a502d, bg: 0x1c1714, fog: 0x1c1714, line: 0xfef08a, light: 0xffedd5 },
+    { name: '玻璃中央球场', mat: 0x155d4a, surround: 0x151b24, bg: 0x080c12, fog: 0x080c12, line: 0xffffff, light: 0xf8fafc }
+  ];
+
+  const DRILLS = [
+    { id: 'deep_clear', name: '底线高远压制', desc: '用「高远」打出 8 记落点在对方后场底线目标环内的高远球。', target: 8, feed: 'steady', zone: { x: 0, z: -5.4, r: 1.85 } },
+    { id: 'net_spin', name: '网前滚网大师', desc: '用「搓/挑」将 6 记网前小球精准压在网前目标环内。', target: 6, feed: 'net', zone: { x: 0, z: -1.35, r: 1.45 } },
+    { id: 'corner_rally', name: '四角拉吊生存', desc: '在四角发球机持续调动下，连续回球 12 拍不失误。', target: 12, feed: 'corners', zone: null },
+    { id: 'smash_radar', name: '300km/h 重杀狙击', desc: '用「杀球」轰出 6 记时速超过 300 km/h 且落在界内的重杀。', target: 6, feed: 'smash', zone: { x: 0, z: -3.2, r: 2.3 }, minSpeed: 300 }
+  ];
+
+  const DEFAULT_KITS = [
+    { id: 'emerald', name: '复古翠绿主场', color: '#10b981', accent: '#ffffff' },
+    { id: 'amber', name: '金黄经典队服', color: '#f59e0b', accent: '#111827' },
+    { id: 'slate', name: '暗夜炭黑战衣', color: '#334155', accent: '#38e59d' }
+  ];
+
+  const LEADERBOARD_SEED = [
+    { name: 'K_Vitidsarn_Bot', elo: 1580, w: 34, l: 7 },
+    { name: 'ShinjukuSmasher', elo: 1465, w: 28, l: 11 },
+    { name: 'AllEngland98', elo: 1390, w: 22, l: 12 },
+    { name: 'NetTapeGhost', elo: 1310, w: 18, l: 14 },
+    { name: 'DropShotNeko', elo: 1245, w: 14, l: 13 },
+    { name: 'RookieShuttle', elo: 1150, w: 8, l: 15 }
+  ];
+
+  /* =========================================================
+     2. PROFILE STORAGE
+     ========================================================= */
+  let profile = {
+    name: '羽球旅人', elo: 1200, wins: 0, losses: 0,
+    beatenRivals: [], clearedDrills: [], unlockedKits: ['emerald', 'amber', 'slate'],
+    selectedKit: 'emerald', timing: 'assisted', autoLunge: true, courtIdx: 0, muted: false
+  };
+  try {
+    const saved = localStorage.getItem('solo_badminton_profile_v2');
+    if (saved) profile = Object.assign(profile, JSON.parse(saved));
+  } catch (e) {}
+
+  function saveProfile() {
+    try { localStorage.setItem('solo_badminton_profile_v2', JSON.stringify(profile)); } catch (e) {}
+  }
+  function getTierName(elo) {
+    if (elo >= 1500) return '双黄羽';
+    if (elo >= 1350) return '黄羽';
+    if (elo >= 1220) return '红羽';
+    return '蓝羽';
+  }
+
+  /* =========================================================
+     3. WEB AUDIO SYNTHESIS
+     ========================================================= */
+  const AudioSys = {
+    ctx: null,
+    init() {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) this.ctx = new AC();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+    },
+    playHit(power = 0.6, isSmash = false) {
+      if (profile.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = isSmash ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(isSmash ? 590 + power * 240 : 360 + power * 180, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + (isSmash ? 0.11 : 0.08));
+      gain.gain.setValueAtTime(isSmash ? 0.34 : 0.22, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + (isSmash ? 0.12 : 0.09));
+      osc.connect(gain); gain.connect(this.ctx.destination);
+      osc.start(now); osc.stop(now + 0.13);
+
+      const bufSize = Math.floor(this.ctx.sampleRate * 0.045);
+      const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.24));
+      const noise = this.ctx.createBufferSource(); noise.buffer = buf;
+      const filter = this.ctx.createBiquadFilter(); filter.type = 'bandpass'; filter.frequency.value = isSmash ? 2500 : 1700;
+      const ng = this.ctx.createGain(); ng.gain.setValueAtTime(isSmash ? 0.30 : 0.15, now);
+      noise.connect(filter); filter.connect(ng); ng.connect(this.ctx.destination);
+      noise.start(now);
+    },
+    playNetClip() {
+      if (profile.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator(); const gain = this.ctx.createGain();
+      osc.type = 'square'; osc.frequency.setValueAtTime(195, now); osc.frequency.exponentialRampToValueAtTime(80, now + 0.07);
+      gain.gain.setValueAtTime(0.12, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      osc.connect(gain); gain.connect(this.ctx.destination); osc.start(now); osc.stop(now + 0.08);
+    },
+    playWhistle(good = true) {
+      if (profile.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator(); const gain = this.ctx.createGain();
+      osc.type = 'sine'; osc.frequency.setValueAtTime(good ? 680 : 320, now); osc.frequency.setValueAtTime(good ? 900 : 250, now + 0.09);
+      gain.gain.setValueAtTime(0.14, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.connect(gain); gain.connect(this.ctx.destination); osc.start(now); osc.stop(now + 0.25);
+    },
+    playClap() {
+      if (profile.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      for (let c = 0; c < 4; c++) {
+        const t = now + c * 0.06 + Math.random() * 0.02;
+        const bufSize = Math.floor(this.ctx.sampleRate * 0.06);
+        const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.3));
+        const src = this.ctx.createBufferSource(); src.buffer = buf;
+        const flt = this.ctx.createBiquadFilter(); flt.type = 'bandpass'; flt.frequency.value = 1100 + Math.random() * 500;
+        const g = this.ctx.createGain(); g.gain.setValueAtTime(0.11, t);
+        src.connect(flt); flt.connect(g); g.connect(this.ctx.destination); src.start(t);
+      }
+    }
+  };
+
+  /* =========================================================
+     4. THREE.JS STADIUM & MULTI-JOINT ATHLETIC 3D CHARACTERS
+     ========================================================= */
+  const container = document.getElementById('webgl-container');
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 100);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  container.appendChild(renderer.domElement);
+
+  const ambientLight = new THREE.AmbientLight(0xdce8f5, 0.72);
+  scene.add(ambientLight);
+  const mainLight = new THREE.DirectionalLight(0xfff6e5, 0.96);
+  mainLight.position.set(5, 16, 9);
+  mainLight.castShadow = true;
+  mainLight.shadow.mapSize.width = 1024;
+  mainLight.shadow.mapSize.height = 1024;
+  mainLight.shadow.camera.near = 2;
+  mainLight.shadow.camera.far = 36;
+  mainLight.shadow.camera.left = -9;
+  mainLight.shadow.camera.right = 9;
+  mainLight.shadow.camera.top = 10;
+  mainLight.shadow.camera.bottom = -10;
+  scene.add(mainLight);
+
+  const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.38);
+  rimLight.position.set(-7, 10, -10);
+  scene.add(rimLight);
+
+  let surroundMesh, matMesh, lineMeshes = [], crowdHeads = [];
+
+  function buildStadium() {
+    surroundMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(36, 36),
+      new THREE.MeshLambertMaterial({ color: 0x3b2a22 })
+    );
+    surroundMesh.rotation.x = -Math.PI / 2;
+    surroundMesh.position.y = -0.02;
+    surroundMesh.receiveShadow = true;
+    scene.add(surroundMesh);
+
+    matMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(7.3, 14.8),
+      new THREE.MeshLambertMaterial({ color: 0x1b6b54 })
+    );
+    matMesh.rotation.x = -Math.PI / 2;
+    matMesh.receiveShadow = true;
+    scene.add(matMesh);
+
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xf4f7f5 });
+    function addLine(x, z, w, h) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), lineMat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x, 0.008, z);
+      scene.add(m);
+      lineMeshes.push(m);
+    }
+    const lw = 0.045;
+    addLine(-3.05, 0, lw, 13.4); addLine(3.05, 0, lw, 13.4);
+    addLine(0, -6.7, 6.14, lw); addLine(0, 6.7, 6.14, lw);
+    addLine(-2.59, 0, lw, 13.4); addLine(2.59, 0, lw, 13.4);
+    addLine(0, -1.98, 6.1, lw); addLine(0, 1.98, 6.1, lw);
+    addLine(0, -5.94, 6.1, lw); addLine(0, 5.94, 6.1, lw);
+    addLine(0, -4.34, lw, 4.72); addLine(0, 4.34, lw, 4.72);
+
+    // Net Posts, Tension Base & Net
+    const postMat = new THREE.MeshPhongMaterial({ color: 0x222831, shininess: 40 });
+    [-3.12, 3.12].forEach(px => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 1.56, 10), postMat);
+      post.position.set(px, 0.78, 0); post.castShadow = true; scene.add(post);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.36), postMat);
+      base.position.set(px, 0.04, 0); scene.add(base);
+    });
+    const tape = new THREE.Mesh(new THREE.BoxGeometry(6.26, 0.072, 0.025), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    tape.position.set(0, 1.53, 0); scene.add(tape);
+    const netMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(6.22, 0.74, 28, 7),
+      new THREE.MeshBasicMaterial({ color: 0x161b20, wireframe: true, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+    );
+    netMesh.position.set(0, 1.14, 0); scene.add(netMesh);
+
+    // Courtside LED A-boards
+    const boardMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+    const stripeMat = new THREE.MeshBasicMaterial({ color: 0x38e59d });
+    [-5.4, 5.4].forEach(bx => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.65, 13.5), boardMat);
+      b.position.set(bx, 0.32, 0); scene.add(b);
+      const st = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 13.5), stripeMat);
+      st.position.set(bx, 0.56, 0); scene.add(st);
+    });
+    const backBoard = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.75, 0.22), boardMat);
+    backBoard.position.set(0, 0.37, -8.5); scene.add(backBoard);
+
+    // Umpire Chair
+    const chair = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.75, 0.55), new THREE.MeshLambertMaterial({ color: 0x1e293b }));
+    chair.position.set(-4.15, 0.87, 0); scene.add(chair);
+
+    // Spectator Stands & Crowd
+    const standMat = new THREE.MeshLambertMaterial({ color: 0x182230 });
+    const backStand = new THREE.Mesh(new THREE.BoxGeometry(19, 3.4, 3.2), standMat);
+    backStand.position.set(0, 1.5, -11.2); scene.add(backStand);
+    [-8.8, 8.8].forEach(sx => {
+      const sideStand = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.2, 16), standMat);
+      sideStand.position.set(sx, 1.0, -0.5); scene.add(sideStand);
+    });
+
+    const palette = [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0xa855f7, 0xe2e8f0];
+    for (let i = 0; i < 36; i++) {
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.16, 8, 8),
+        new THREE.MeshLambertMaterial({ color: palette[i % palette.length] })
+      );
+      if (i < 18) {
+        head.position.set(-7.5 + (i % 18) * 0.88, 2.7 + (i % 2) * 0.65, -10.1 - (i % 2) * 0.7);
+      } else {
+        const side = i % 2 === 0 ? -7.8 : 7.8;
+        head.position.set(side, 2.35, -6.5 + Math.floor((i - 18) / 2) * 1.45);
+      }
+      head.userData = { baseY: head.position.y, phase: Math.random() * Math.PI * 2 };
+      scene.add(head);
+      crowdHeads.push(head);
+    }
+
+    // Overhead Stadium Light Bars
+    const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff8e7 });
+    [-4.5, 0, 4.5].forEach(bz => {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.12, 0.28), beamMat);
+      bar.position.set(0, 9.6, bz); scene.add(bar);
+    });
+  }
+  buildStadium();
+
+  function applyCourtTheme(idx) {
+    const c = COURTS[idx] || COURTS[0];
+    profile.courtIdx = idx;
+    matMesh.material.color.setHex(c.mat);
+    surroundMesh.material.color.setHex(c.surround);
+    scene.background = new THREE.Color(c.bg);
+    scene.fog = new THREE.Fog(c.fog, 15, 36);
+    mainLight.color.setHex(c.light);
+    lineMeshes.forEach(l => l.material.color.setHex(c.line));
+    document.getElementById('hud-court-label').textContent = c.name;
+    document.getElementById('set-court').value = String(idx);
+    saveProfile();
+  }
+
+  /* =========================================================
+     SCULPTED MULTI-JOINT ATHLETIC HUMANOID RIG
+     (Pelvis -> Torso -> Head + Articulated Shoulders/Elbows/Hips/Knees/Ankles)
+     ========================================================= */
+  function createAthleticPlayer(jerseyColor, accentColor, shortsColor, hairColor, skinColor) {
+    const root = new THREE.Group();
+
+    const skinMat = new THREE.MeshLambertMaterial({ color: skinColor || '#efc4a1' });
+    const jerseyMat = new THREE.MeshLambertMaterial({ color: jerseyColor });
+    const accentMat = new THREE.MeshLambertMaterial({ color: accentColor || '#ffffff' });
+    const shortsMat = new THREE.MeshLambertMaterial({ color: shortsColor });
+    const hairMat = new THREE.MeshLambertMaterial({ color: hairColor || '#1a1a1a' });
+    const sockMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
+    const shoeMat = new THREE.MeshPhongMaterial({ color: 0xf8fafc, shininess: 35 });
+    const soleMat = new THREE.MeshLambertMaterial({ color: 0xd97706 });
+
+    // Ground positioning halo
+    const footRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.38, 0.45, 28),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.48, side: THREE.DoubleSide })
+    );
+    footRing.rotation.x = -Math.PI / 2;
+    footRing.position.y = 0.015;
+    root.add(footRing);
+
+    // Pelvis (center of gravity at y = 0.90)
+    const pelvis = new THREE.Group();
+    pelvis.position.y = 0.90;
+    root.add(pelvis);
+
+    const hipMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.16, 0.16, 10), shortsMat);
+    hipMesh.castShadow = true;
+    pelvis.add(hipMesh);
+
+    // Spine / Torso Pivot (allows realistic athletic coil & lean!)
+    const torsoPivot = new THREE.Group();
+    torsoPivot.position.y = 0.08;
+    pelvis.add(torsoPivot);
+
+    // Tapered athletic chest (wider shoulders, slim waist)
+    const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.15, 0.48, 10), jerseyMat);
+    chest.scale.set(1.15, 1, 0.72);
+    chest.position.y = 0.24;
+    chest.castShadow = true;
+    torsoPivot.add(chest);
+
+    // Chest diagonal accent band
+    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.216, 0.19, 0.10, 10), accentMat);
+    stripe.scale.set(1.15, 1, 0.73);
+    stripe.position.y = 0.33;
+    torsoPivot.add(stripe);
+
+    // Neck & Sculpted Head Pivot
+    const headPivot = new THREE.Group();
+    headPivot.position.y = 0.52;
+    torsoPivot.add(headPivot);
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.10, 8), skinMat);
+    neck.position.y = 0.04;
+    headPivot.add(neck);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 12, 10), skinMat);
+    head.scale.set(0.92, 1.08, 0.96);
+    head.position.y = 0.18;
+    head.castShadow = true;
+    headPivot.add(head);
+
+    // Hair & Athletic Headband
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.142, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+    hair.scale.set(0.94, 1.08, 1.02);
+    hair.position.set(0, 0.19, 0.01);
+    headPivot.add(hair);
+
+    const headband = new THREE.Mesh(new THREE.TorusGeometry(0.128, 0.016, 6, 16), accentMat);
+    headband.rotation.x = Math.PI / 2;
+    headband.position.set(0, 0.215, 0);
+    headPivot.add(headband);
+
+    // Helper for articulated arm
+    function buildArm(side) {
+      const shoulder = new THREE.Group();
+      shoulder.position.set(side * 0.25, 0.43, 0);
+      torsoPivot.add(shoulder);
+
+      const sleeve = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), jerseyMat);
+      shoulder.add(sleeve);
+
+      const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.28, 8), skinMat);
+      upperArm.position.y = -0.14;
+      upperArm.castShadow = true;
+      shoulder.add(upperArm);
+
+      const elbow = new THREE.Group();
+      elbow.position.y = -0.28;
+      shoulder.add(elbow);
+
+      const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.046, 8, 8), skinMat);
+      elbow.add(elbowJoint);
+
+      const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.036, 0.26, 8), skinMat);
+      forearm.position.y = -0.13;
+      forearm.castShadow = true;
+      elbow.add(forearm);
+
+      const wrist = new THREE.Group();
+      wrist.position.y = -0.27;
+      elbow.add(wrist);
+
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), skinMat);
+      wrist.add(hand);
+
+      return { shoulder, elbow, wrist };
+    }
+
+    const leftArm = buildArm(-1);
+    const rightArm = buildArm(1);
+
+    // Detailed Badminton Racket attached to Right Wrist
+    const racketGroup = new THREE.Group();
+    racketGroup.rotation.x = -Math.PI * 0.45; // Natural grip angle
+    rightArm.wrist.add(racketGroup);
+
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.022, 0.18, 8), new THREE.MeshLambertMaterial({ color: 0xf8fafc }));
+    grip.position.y = -0.05;
+    racketGroup.add(grip);
+
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.010, 0.34, 6), new THREE.MeshPhongMaterial({ color: 0x111827, shininess: 60 }));
+    shaft.position.y = -0.31;
+    racketGroup.add(shaft);
+
+    const frameMat = new THREE.MeshPhongMaterial({ color: 0x38e59d, shininess: 75 });
+    const racketFrame = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.014, 8, 18), frameMat);
+    racketFrame.scale.set(0.84, 1.16, 1);
+    racketFrame.position.y = -0.62;
+    racketGroup.add(racketFrame);
+
+    const strings = new THREE.Mesh(
+      new THREE.CircleGeometry(0.128, 14),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.42, side: THREE.DoubleSide })
+    );
+    strings.scale.set(0.84, 1.16, 1);
+    strings.position.y = -0.62;
+    racketGroup.add(strings);
+
+    // Helper for articulated leg (Hip -> Thigh -> Knee -> Shin -> Foot/Shoe)
+    function buildLeg(side) {
+      const hip = new THREE.Group();
+      hip.position.set(side * 0.11, -0.05, 0);
+      pelvis.add(hip);
+
+      const shortLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.078, 0.22, 8), shortsMat);
+      shortLeg.position.y = -0.11;
+      shortLeg.castShadow = true;
+      hip.add(shortLeg);
+
+      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.058, 0.22, 8), skinMat);
+      thigh.position.y = -0.30;
+      thigh.castShadow = true;
+      hip.add(thigh);
+
+      const knee = new THREE.Group();
+      knee.position.y = -0.41;
+      hip.add(knee);
+
+      const kneeCap = new THREE.Mesh(new THREE.SphereGeometry(0.056, 8, 8), skinMat);
+      knee.add(kneeCap);
+
+      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.042, 0.26, 8), skinMat);
+      shin.position.y = -0.13;
+      shin.castShadow = true;
+      knee.add(shin);
+
+      const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.043, 0.14, 8), sockMat);
+      sock.position.y = -0.32;
+      knee.add(sock);
+
+      const foot = new THREE.Group();
+      foot.position.y = -0.41;
+      knee.add(foot);
+
+      const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.25), shoeMat);
+      shoe.position.set(0, -0.02, -0.04);
+      shoe.castShadow = true;
+      foot.add(shoe);
+
+      const sole = new THREE.Mesh(new THREE.BoxGeometry(0.116, 0.025, 0.26), soleMat);
+      sole.position.set(0, -0.055, -0.04);
+      foot.add(sole);
+
+      return { hip, knee, foot };
+    }
+
+    const leftLeg = buildLeg(-1);
+    const rightLeg = buildLeg(1);
+
+    root.userData = {
+      pelvis, torsoPivot, headPivot, leftArm, rightArm, leftLeg, rightLeg,
+      racketGroup, footRing, jerseyMat, accentMat, shortsMat, hairMat, skinMat
+    };
+    scene.add(root);
+    return root;
+  }
+
+  // Shuttlecock + Shadow + Timing Ring + Incoming Predictor + Aiming Reticle + Trail
+  const shuttleGroup = new THREE.Group();
+  const cork = new THREE.Mesh(new THREE.SphereGeometry(0.046, 10, 10), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+  const skirt = new THREE.Mesh(
+    new THREE.ConeGeometry(0.085, 0.14, 10, 1, true),
+    new THREE.MeshLambertMaterial({ color: 0xf8fafc, side: THREE.DoubleSide })
+  );
+  skirt.position.y = 0.08; skirt.rotation.x = Math.PI;
+  shuttleGroup.add(cork); shuttleGroup.add(skirt);
+  scene.add(shuttleGroup);
+
+  const shuttleShadow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.14, 14),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.42 })
+  );
+  shuttleShadow.rotation.x = -Math.PI / 2; shuttleShadow.position.y = 0.016;
+  scene.add(shuttleShadow);
+
+  const timingRingMesh = new THREE.Mesh(
+    new THREE.RingGeometry(0.22, 0.29, 24),
+    new THREE.MeshBasicMaterial({ color: 0x38e59d, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+  );
+  timingRingMesh.visible = false;
+  scene.add(timingRingMesh);
+
+  // Incoming landing spot predictor on P1's court (huge mobile playability boost!)
+  const incomingMarker = new THREE.Mesh(
+    new THREE.RingGeometry(0.28, 0.38, 24),
+    new THREE.MeshBasicMaterial({ color: 0x38e59d, transparent: true, opacity: 0.65, side: THREE.DoubleSide })
+  );
+  incomingMarker.rotation.x = -Math.PI / 2; incomingMarker.position.y = 0.019;
+  incomingMarker.visible = false;
+  scene.add(incomingMarker);
+
+  // Live Aiming Reticle on opponent's court when pressing & swiping a shot button!
+  const aimReticle = new THREE.Group();
+  const aimOuter = new THREE.Mesh(
+    new THREE.RingGeometry(0.32, 0.42, 24),
+    new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+  );
+  aimOuter.rotation.x = -Math.PI / 2;
+  const aimDot = new THREE.Mesh(
+    new THREE.CircleGeometry(0.12, 16),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 })
+  );
+  aimDot.rotation.x = -Math.PI / 2;
+  aimReticle.add(aimOuter); aimReticle.add(aimDot);
+  aimReticle.position.y = 0.024;
+  aimReticle.visible = false;
+  scene.add(aimReticle);
+
+  // Drill target zone ring
+  const targetZoneMesh = new THREE.Mesh(
+    new THREE.RingGeometry(1.1, 1.35, 32),
+    new THREE.MeshBasicMaterial({ color: 0x38e59d, transparent: true, opacity: 0.65, side: THREE.DoubleSide })
+  );
+  targetZoneMesh.rotation.x = -Math.PI / 2; targetZoneMesh.position.y = 0.02;
+  targetZoneMesh.visible = false;
+  scene.add(targetZoneMesh);
+
+  // Shuttle Trail
+  const TRAIL_LEN = 18;
+  const trailPositions = new Float32Array(TRAIL_LEN * 3);
+  const trailGeo = new THREE.BufferGeometry();
+  trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
+  const trailLine = new THREE.Line(trailGeo, new THREE.LineBasicMaterial({ color: 0xa7f3d0, transparent: true, opacity: 0.65 }));
+  scene.add(trailLine);
+
+  const p1Mesh = createAthleticPlayer('#10b981', '#ffffff', '#111827', '#1a1a1a', '#efc4a1');
+  const p2Mesh = createAthleticPlayer('#d92b3a', '#ffffff', '#181e29', '#b8864b', '#f2c7a5');
+  p2Mesh.rotation.y = Math.PI;
+
+  /* =========================================================
+     5. GAME STATE, ASSISTED SWING QUEUE & PHYSICS
+     ========================================================= */
+  const DRAG_K = 0.24;
+  const GRAVITY = 9.8;
+  const POSTURES = ['safe', 'normal', 'aggr'];
+  const POSTURE_NAMES = { safe: '稳健', normal: '常规', aggr: '激进' };
+
+  const keys = {};
+  const joy = { active: false, id: null, dx: 0, dy: 0 };
+  const touchShot = { active: false, id: null, type: null, startX: 0, startY: 0, swipeX: 0, swipeY: 0, btnEl: null };
+  let mobileShiftToggle = false;
+  let lastSpaceTap = 0;
+
+  function makePlayerState(isP1) {
+    return {
+      x: 0, z: isP1 ? 3.4 : -3.4, y: 0, vx: 0, vz: 0, moveSpeed: 0, runPhase: 0,
+      stamina: 100, reserve: 100, momentum: 0, posture: 'normal',
+      chargeKey: null, chargeTime: 0, chargeShift: false,
+      queuedShot: null, // { type, shift, aimX, aimZ, timer } for smooth assisted play!
+      swingAnim: 0, swingType: 'clear', swingSide: 1,
+      splitStepTimer: 0, lungeTimer: 0, diveTimer: 0, jumpTimer: 0,
+      strokePrep: 'idle', aiTargetX: 0, aiTargetZ: isP1 ? 3.2 : -3.2,
+      aiDelay: 0, aiDecided: false
+    };
+  }
+
+  const state = {
+    mode: 'attract',
+    paused: true,
+    camMode: 0,
+    slowMo: false,
+    replaying: false,
+    replayIdx: 0,
+    lastRallyFrames: [],
+    currentRallyFrames: [],
+    rival: RIVALS[0],
+    spectateP1: RIVALS[5],
+    spectateP2: RIVALS[0],
+    practiceType: 'steady',
+    drill: null,
+    drillProgress: 0,
+    drillAttempts: 0,
+    windX: 0,
+    match: {
+      p1Pts: 0, p2Pts: 0, p1Games: 0, p2Games: 0,
+      targetPts: 11, bestOf: 1, server: 1,
+      rallyCount: 0, bestRally: 0, maxSpeed: 0,
+      hawkEyeP1: 2, hawkEyeP2: 2,
+      phase: 'serve', phaseTimer: 0, pendingCall: null,
+      stats: { p1Win: 0, p1UE: 0, p2Win: 0, p2UE: 0, posturePts: { safe: 0, normal: 0, aggr: 0 } }
+    },
+    shuttle: {
+      x: 0, y: 1.4, z: 2.8, vx: 0, vy: 0, vz: 0,
+      active: false, hitBy: 1, shotType: 'clear', speedKmh: 0,
+      targetX: 0, targetZ: -4, netClipped: false
+    },
+    p1: makePlayerState(true),
+    p2: makePlayerState(false),
+    crowdMood: 60,
+    crowdTimer: 0
+  };
+
+  function getKit(kitId) {
+    const def = DEFAULT_KITS.find(k => k.id === kitId);
+    if (def) return def;
+    const rv = RIVALS.find(r => r.id === kitId);
+    if (rv) return { color: rv.jersey, accent: rv.accent };
+    return DEFAULT_KITS[0];
+  }
+
+  function applyPlayerVisuals() {
+    if (state.mode === 'spectate') {
+      const a = state.spectateP1, b = state.spectateP2;
+      p1Mesh.userData.jerseyMat.color.set(a.jersey); p1Mesh.userData.accentMat.color.set(a.accent);
+      p1Mesh.userData.shortsMat.color.set(a.shorts); p1Mesh.userData.hairMat.color.set(a.hair); p1Mesh.userData.skinMat.color.set(a.skin);
+      p2Mesh.userData.jerseyMat.color.set(b.jersey); p2Mesh.userData.accentMat.color.set(b.accent);
+      p2Mesh.userData.shortsMat.color.set(b.shorts); p2Mesh.userData.hairMat.color.set(b.hair); p2Mesh.userData.skinMat.color.set(b.skin);
+    } else {
+      const kit = getKit(profile.selectedKit);
+      p1Mesh.userData.jerseyMat.color.set(kit.color); p1Mesh.userData.accentMat.color.set(kit.accent);
+      p1Mesh.userData.shortsMat.color.set('#111827'); p1Mesh.userData.hairMat.color.set('#1a1a1a'); p1Mesh.userData.skinMat.color.set('#efc4a1');
+      if (state.mode === 'local2p') {
+        p2Mesh.userData.jerseyMat.color.set('#3b82f6'); p2Mesh.userData.accentMat.color.set('#ffffff'); p2Mesh.userData.shortsMat.color.set('#1e293b');
+      } else {
+        const r = state.rival;
+        p2Mesh.userData.jerseyMat.color.set(r.jersey); p2Mesh.userData.accentMat.color.set(r.accent);
+        p2Mesh.userData.shortsMat.color.set(r.shorts); p2Mesh.userData.hairMat.color.set(r.hair); p2Mesh.userData.skinMat.color.set(r.skin);
+      }
+    }
+  }
+
+  function launchShuttle(fromPlayer, targetX, targetZ, flightTime, speedDisplayMul, shotType, isSmash) {
+    const s = state.shuttle;
+    const E = (1 - Math.exp(-DRAG_K * flightTime)) / DRAG_K;
+    const tx = targetX + state.windX * flightTime * 0.32;
+    const tz = targetZ;
+    const ty = 0.05;
+
+    s.vx = (tx - s.x) / E;
+    s.vz = (tz - s.z) / E;
+    s.vy = ((ty - s.y + (GRAVITY / DRAG_K) * flightTime) / E) - (GRAVITY / DRAG_K);
+    s.active = true;
+    s.hitBy = fromPlayer;
+    s.shotType = shotType;
+    s.targetX = tx;
+    s.targetZ = tz;
+    s.netClipped = false;
+
+    // Trigger athletic split-step on the receiving player!
+    const receiver = fromPlayer === 1 ? state.p2 : state.p1;
+    receiver.splitStepTimer = 0.22;
+
+    const launchSpeedMs = Math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz);
+    const kmh = Math.round(Math.min(445, Math.max(82, launchSpeedMs * 11.6 * speedDisplayMul)));
+    s.speedKmh = kmh;
+    if (kmh > state.match.maxSpeed) state.match.maxSpeed = kmh;
+    document.getElementById('hud-speed').textContent = kmh;
+    document.getElementById('hud-top-speed').textContent = state.match.maxSpeed;
+
+    AudioSys.playHit(Math.min(1, kmh / 380), isSmash);
+    state.match.rallyCount++;
+    if (state.match.rallyCount > state.match.bestRally) state.match.bestRally = state.match.rallyCount;
+    document.getElementById('hud-rally').textContent = state.match.rallyCount;
+  }
+
+  function evaluateTiming(player, isManual) {
+    const s = state.shuttle;
+    const dist = Math.hypot(s.x - player.x, s.z - player.z);
+    // Generous, fun reach in assisted mode; tighter in manual/ranked
+    const baseReach = isManual ? 1.65 : 2.15;
+    const reach = player.diveTimer > 0 ? 2.75 : (player.lungeTimer > 0 ? 2.35 : baseReach);
+    if (dist > reach) return null;
+
+    let raw = (s.y - 1.65) / 1.45;
+    if (isManual) {
+      const postMul = player.posture === 'safe' ? 0.72 : (player.posture === 'aggr' ? 1.25 : 1.0);
+      const tiredMul = 1 + (100 - player.stamina) / 150;
+      raw = raw * postMul * tiredMul;
+    } else {
+      raw = raw * 0.28 + (Math.random() - 0.5) * 0.12;
+    }
+    return Math.max(-1, Math.min(1, raw));
+  }
+
+  function showTimingFeedback(val, label) {
+    const needle = document.getElementById('timing-needle');
+    const txt = document.getElementById('timing-text');
+    needle.style.left = (50 + val * 44) + '%';
+    const abs = Math.abs(val);
+    if (abs < 0.25) { txt.textContent = label ? `完美 · ${label}` : '完美击球'; txt.style.color = 'var(--accent)'; }
+    else if (val < 0) { txt.textContent = '略早 · ' + (label || ''); txt.style.color = 'var(--warn)'; }
+    else { txt.textContent = '略晚 · ' + (label || ''); txt.style.color = 'var(--warn)'; }
+  }
+
+  function computeTargetCoords(isP1, shotKey, weight, modified, aimX, aimZ) {
+    const dirZ = isP1 ? -1 : 1;
+    let tx = aimX !== 0 ? Math.max(-2.45, Math.min(2.45, aimX * 2.35)) : (state.shuttle.x > 0 ? -1.45 : 1.45);
+    let tz = dirZ * 4.5;
+    if (shotKey === 'clear') tz = dirZ * (modified ? 6.15 : (5.4 + weight * 1.0) + aimZ * 0.55);
+    else if (shotKey === 'smash') tz = dirZ * (modified ? (3.0 + weight * 1.4) : (3.4 + weight * 1.5)) + aimZ * 0.65;
+    else if (shotKey === 'drop') { tz = dirZ * (modified ? 1.4 : (1.7 + (1 - weight) * 0.8) + aimZ * 0.45); if (modified) tx = -tx * 0.92; }
+    else if (shotKey === 'net') {
+      const p = isP1 ? state.p1 : state.p2;
+      tz = Math.abs(p.z) < 3.2 ? dirZ * (modified ? 0.9 : 1.35) : dirZ * 5.85;
+    } else if (shotKey === 'trick') {
+      const p = isP1 ? state.p1 : state.p2;
+      tz = dirZ * 1.65; tx = p.x > 0 ? -2.0 : 2.0;
+    }
+    return { tx: Math.max(-2.5, Math.min(2.5, tx)), tz: Math.max(-6.5, Math.min(6.5, tz)) };
+  }
+
+  function executePlayerShot(playerNum, shotKey, chargeTime, useShift, aimX, aimZ) {
+    const p = playerNum === 1 ? state.p1 : state.p2;
+    const s = state.shuttle;
+    const isP1 = playerNum === 1;
+    const dirZ = isP1 ? -1 : 1;
+
+    const momMax = p.posture === 'aggr' ? 4 : 3;
+    const needMom = (useShift && shotKey === 'smash') ? 2 : (useShift ? 1 : 0);
+    let modified = false;
+    if (useShift && shotKey !== 'trick') {
+      if (p.momentum >= needMom) {
+        p.momentum = Math.max(0, p.momentum - needMom);
+        modified = true;
+      } else if (isP1 && state.mode !== 'spectate') {
+        showToast('气势不足，已转为常规击球');
+      }
+    }
+
+    const isManual = (state.mode === 'ranked') || (profile.timing === 'manual' && isP1);
+    const timing = (state.match.phase === 'serve') ? 0 : evaluateTiming(p, isManual);
+    if (timing === null) return false;
+
+    const absTiming = Math.abs(timing);
+    const perfect = absTiming < 0.25;
+    if (isP1 && state.mode !== 'spectate') {
+      const names = { clear: '高远球', smash: modified ? '起跳重杀' : '杀球', drop: modified ? '停顿劈吊' : '吊球', net: modified ? '滚网旋转' : '搓/挑球', trick: '花式救球' };
+      showTimingFeedback(timing, names[shotKey]);
+      if (mobileShiftToggle) {
+        mobileShiftToggle = false;
+        document.getElementById('m-shift').classList.remove('active');
+      }
+    }
+
+    if (perfect && !modified) {
+      p.momentum = Math.min(momMax, p.momentum + (p.posture === 'aggr' ? 0.58 : (p.posture === 'safe' ? 0.34 : 0.45)));
+    }
+
+    const weight = Math.min(1, Math.max(0.25, chargeTime / 0.38));
+    const posturePow = p.posture === 'aggr' ? 1.12 : (p.posture === 'safe' ? 0.92 : 1.0);
+    const tiredErr = (100 - p.stamina) / 260;
+    const errSpread = (absTiming * 0.55 + tiredErr) * (state.mode === 'ranked' ? 1.1 : 0.6);
+
+    const base = computeTargetCoords(isP1, shotKey, weight, modified, aimX, aimZ);
+    let tx = base.tx, tz = base.tz;
+    let flightTime = 1.18, speedMul = 1.0 * posturePow, isSmash = false;
+
+    if (state.match.phase === 'serve') {
+      tx = (p.x >= 0 ? -1.1 : 1.1) + aimX * 0.85;
+      tz = dirZ * (shotKey === 'clear' ? 5.6 : 2.65);
+      flightTime = shotKey === 'clear' ? 1.38 : 0.95;
+      state.match.phase = 'rally';
+      state.currentRallyFrames = [];
+      document.getElementById('serve-fab').classList.remove('show');
+    } else if (shotKey === 'clear') {
+      flightTime = modified ? 0.88 : (1.35 + weight * 0.22);
+      speedMul = modified ? 1.32 : 1.02;
+    } else if (shotKey === 'smash') {
+      isSmash = true;
+      if (modified) {
+        p.jumpTimer = 0.46;
+        s.y = Math.max(s.y, 2.75);
+        flightTime = 0.48; speedMul = 1.66 * posturePow;
+      } else {
+        const highBall = s.y > 1.65;
+        flightTime = highBall ? 0.56 : 0.68;
+        speedMul = (highBall ? 1.44 : 1.24) * posturePow;
+      }
+      if (isManual && absTiming > 0.82 && Math.random() < 0.3) { tz = dirZ * 0.15; flightTime = 0.34; }
+    } else if (shotKey === 'drop') {
+      flightTime = modified ? 0.76 : 0.90; speedMul = modified ? 0.95 : 0.82;
+    } else if (shotKey === 'net') {
+      const nearNet = Math.abs(p.z) < 3.2;
+      flightTime = nearNet ? (modified ? 0.70 : 0.78) : 1.46;
+      speedMul = nearNet ? 0.62 : 0.96;
+    } else if (shotKey === 'trick') {
+      flightTime = 0.90; speedMul = 0.78;
+    }
+
+    tx += (Math.random() - 0.5) * errSpread * 0.9;
+    tz += (Math.random() - 0.5) * errSpread * 0.85;
+
+    const stamCost = (isSmash ? 5.2 : 2.0) * (p.posture === 'aggr' ? 1.22 : (p.posture === 'safe' ? 0.72 : 1.0));
+    drainStamina(p, stamCost);
+
+    // Determine forehand (+1) vs backhand (-1) for authentic skeletal swing animation!
+    p.swingSide = isP1 ? (s.x >= p.x - 0.15 ? 1 : -1) : (s.x <= p.x + 0.15 ? 1 : -1);
+    p.swingType = isSmash ? 'smash' : shotKey;
+    p.swingAnim = 0.34;
+    p.strokePrep = 'idle';
+    p.queuedShot = null;
+    if (isP1) state.p2.aiDecided = false;
+    else state.p1.aiDecided = false;
+
+    launchShuttle(playerNum, tx, tz, flightTime, speedMul, shotKey, isSmash);
+
+    if (state.mode === 'drill' && isP1 && state.drill) checkDrillShot(tx, tz, s.speedKmh);
+    else if (state.mode === 'practice' && isP1) {
+      state.drillAttempts++;
+      if (Math.abs(tx) <= 2.59 && tz <= -0.2 && tz >= -6.7) state.drillProgress++;
+      updatePracticeHUD();
+    }
+    return true;
+  }
+
+  function drainStamina(p, amount) {
+    p.stamina = Math.max(0, p.stamina - amount);
+    p.reserve = Math.max(44, p.reserve - amount * 0.075);
+    if (p.stamina > p.reserve) p.stamina = p.reserve;
+  }
+
+  function checkDrillShot(tx, tz, kmh) {
+    const d = state.drill;
+    state.drillAttempts++;
+    let hit = d.zone
+      ? (Math.hypot(tx - d.zone.x, tz - d.zone.z) <= d.zone.r && (!d.minSpeed || kmh >= d.minSpeed))
+      : (Math.abs(tx) <= 2.59 && tz <= -0.1 && tz >= -6.7);
+    if (hit) {
+      state.drillProgress++;
+      showCallout(`命中目标 (${state.drillProgress}/${d.target})`, d.minSpeed ? `${kmh} km/h` : '落点精准');
+      if (state.drillProgress >= d.target) {
+        if (!profile.clearedDrills.includes(d.id)) { profile.clearedDrills.push(d.id); saveProfile(); }
+        AudioSys.playClap();
+        showCallout('特训通关！', `已完成「${d.name}」`);
+        setTimeout(() => openMenu('drills'), 1500);
+      }
+    }
+    updatePracticeHUD();
+  }
+
+  function updatePracticeHUD() {
+    const el = document.getElementById('practice-extra');
+    if (state.mode === 'practice' || state.mode === 'drill') {
+      el.style.display = 'flex';
+      const denom = state.mode === 'drill' ? state.drill.target : state.drillAttempts;
+      document.getElementById('hud-targets').textContent = `${state.drillProgress}/${denom}`;
+      document.getElementById('hud-acc').textContent = state.drillAttempts > 0 ? Math.round((state.drillProgress / state.drillAttempts) * 100) + '%' : '--';
+    } else el.style.display = 'none';
+  }
+
+  /* =========================================================
+     6. AI BRAIN & SHUTTLE MACHINE
+     ========================================================= */
+  function updateAI(playerNum, botProfile, dt) {
+    const p = playerNum === 1 ? state.p1 : state.p2;
+    const opp = playerNum === 1 ? state.p2 : state.p1;
+    const s = state.shuttle;
+    const isP1 = playerNum === 1;
+    const mySide = isP1 ? (s.z > 0) : (s.z < 0);
+    const incoming = s.active && (s.hitBy !== playerNum);
+
+    if ((state.mode === 'practice' || state.mode === 'drill') && playerNum === 2) {
+      p.x += (0 - p.x) * Math.min(1, dt * 6);
+      p.z += (-4.6 - p.z) * Math.min(1, dt * 6);
+      p.moveSpeed = 0;
+      if (!s.active && state.match.phaseTimer <= 0) feedFromMachine();
+      else if (incoming && s.z < -0.5 && s.y < 2.25 && Math.hypot(s.x - p.x, s.z - p.z) < 2.8) feedFromMachine();
+      return;
+    }
+
+    if (state.match.phase === 'serve' && state.match.server === playerNum) {
+      p.aiDelay -= dt;
+      p.moveSpeed = 0;
+      if (p.aiDelay <= 0) {
+        executePlayerShot(playerNum, Math.random() < 0.55 ? 'clear' : 'drop', 0.28, false, (Math.random() - 0.5) * 1.1, 0);
+      }
+      return;
+    }
+
+    if (incoming) {
+      if (!p.aiDecided) {
+        p.aiTargetX = Math.max(-2.65, Math.min(2.65, s.targetX));
+        p.aiTargetZ = isP1 ? Math.max(0.6, Math.min(6.5, s.targetZ)) : Math.min(-0.6, Math.max(-6.5, s.targetZ));
+        p.aiDecided = true;
+        p.aiDelay = botProfile.reaction * (0.75 + Math.random() * 0.55);
+      }
+      if (p.aiDelay > 0) {
+        p.aiDelay -= dt; p.moveSpeed = 0;
+      } else {
+        const dx = p.aiTargetX - p.x, dz = p.aiTargetZ - p.z;
+        const dist = Math.hypot(dx, dz);
+        const effSpeed = botProfile.speed * (0.76 + 0.24 * (p.stamina / 100));
+        if (dist > 0.14) {
+          const step = Math.min(dist, effSpeed * dt);
+          p.vx = (dx / dist) * effSpeed; p.vz = (dz / dist) * effSpeed;
+          p.x += (dx / dist) * step; p.z += (dz / dist) * step;
+          p.moveSpeed = effSpeed;
+          drainStamina(p, dt * 4.0 / botProfile.staminaMul);
+        } else { p.moveSpeed = 0; p.vx = 0; p.vz = 0; }
+
+        const sDist = Math.hypot(s.x - p.x, s.z - p.z);
+        if (sDist < 2.5 && mySide) {
+          p.strokePrep = s.y > 1.8 ? 'smash' : (Math.abs(s.z) < 2.4 ? 'net' : 'clear');
+        }
+
+        if (mySide && sDist < 1.65 && s.y < 2.65 && s.y > 0.35) {
+          let choice = 'clear', useShift = false;
+          const roll = Math.random();
+          if (s.y > 1.75 && roll < botProfile.smashFreq) {
+            choice = 'smash';
+            if (p.momentum >= 2 && Math.random() < 0.5) useShift = true;
+          } else if (Math.abs(s.z) < 2.5 && roll < 0.52) {
+            choice = 'net';
+            if (p.momentum >= 1 && Math.random() < botProfile.deception) useShift = true;
+          } else if (roll < botProfile.smashFreq + botProfile.deception) {
+            choice = 'drop';
+            if (p.momentum >= 1 && Math.random() < 0.6) useShift = true;
+          }
+          const aimX = opp.x > 0 ? -0.85 : 0.85;
+          const errChance = (1 - botProfile.accuracy) * (1 + (100 - p.stamina) / 115);
+          const finalAim = Math.random() < errChance ? (Math.random() > 0.5 ? 1.32 : -1.32) : aimX;
+          executePlayerShot(playerNum, choice, 0.32, useShift, finalAim, 0);
+        }
+      }
+    } else {
+      const baseZ = isP1 ? 3.2 : -3.2;
+      const dx = 0 - p.x, dz = baseZ - p.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.12) {
+        const sp = botProfile.speed * 0.72;
+        const step = Math.min(dist, sp * dt);
+        p.vx = (dx / dist) * sp; p.vz = (dz / dist) * sp;
+        p.x += (dx / dist) * step; p.z += (dz / dist) * step;
+        p.moveSpeed = sp;
+      } else { p.moveSpeed = 0; p.vx = 0; p.vz = 0; }
+      p.strokePrep = 'idle';
+      p.stamina = Math.min(p.reserve, p.stamina + dt * 7.5 * botProfile.staminaMul);
+    }
+  }
+
+  function feedFromMachine() {
+    const type = state.mode === 'drill' ? state.drill.feed : state.practiceType;
+    const s = state.shuttle;
+    s.x = 0; s.y = 1.65; s.z = -4.2;
+    let tx = (Math.random() - 0.5) * 3.4, tz = 3.6 + (Math.random() - 0.5) * 1.2, ft = 1.32;
+    if (type === 'steady') { tx = (Math.random() - 0.5) * 1.5; tz = 3.8; ft = 1.38; }
+    else if (type === 'corners') { tx = Math.random() > 0.5 ? 2.0 : -2.0; tz = Math.random() > 0.5 ? 5.4 : 1.5; ft = 1.25; }
+    else if (type === 'net') { tx = (Math.random() - 0.5) * 2.5; tz = 1.4; ft = 0.98; }
+    else if (type === 'smash') { tx = (Math.random() - 0.5) * 2.0; tz = 3.8; ft = 1.52; }
+    else { tx = (Math.random() - 0.5) * 4.0; tz = 1.4 + Math.random() * 4.4; ft = 1.08 + Math.random() * 0.35; }
+    state.match.phase = 'rally';
+    launchShuttle(2, tx, tz, ft, 0.95, 'clear', false);
+  }
+
+  /* =========================================================
+     7. SCORING, HAWK-EYE & MATCH FLOW
+     ========================================================= */
+  function resolveShuttleLand() {
+    const s = state.shuttle;
+    s.active = false;
+    state.p1.queuedShot = null;
+
+    if (state.mode === 'practice' || state.mode === 'drill') {
+      if (state.mode === 'drill' && state.drill && !state.drill.zone && s.hitBy === 2) {
+        state.drillProgress = 0;
+        showCallout('漏球！连拍归零', '准备下一球');
+        updatePracticeHUD();
+      }
+      state.match.rallyCount = 0;
+      state.match.phaseTimer = 0.85;
+      return;
+    }
+
+    state.lastRallyFrames = state.currentRallyFrames.slice();
+    const x = s.x, z = s.z;
+    const landedOnP2 = z < 0, landedOnP1 = z > 0;
+    const distSide = Math.abs(x) - 2.59, distBack = Math.abs(z) - 6.70;
+    const isOut = (distSide > 0) || (distBack > 0);
+    const closestMargin = Math.max(distSide, distBack);
+    const closeCall = Math.abs(closestMargin) < 0.28;
+
+    let winner = 1, reason = '';
+    if (s.hitBy === 1) {
+      if (!landedOnP2 || isOut) { winner = 2; reason = !landedOnP2 ? '下网失误' : '界外 OUT'; state.match.stats.p1UE++; }
+      else {
+        winner = 1; reason = s.shotType === 'smash' ? '重杀制胜分！' : '落点得分！';
+        state.match.stats.p1Win++;
+        if (s.shotType === 'trick') state.p1.momentum = Math.min(state.p1.posture === 'aggr' ? 4 : 3, state.p1.momentum + 1);
+      }
+    } else {
+      if (!landedOnP1 || isOut) { winner = 1; reason = !landedOnP1 ? '对手下网' : '对手出界 OUT'; state.match.stats.p2UE++; }
+      else { winner = 2; reason = '对手得分'; state.match.stats.p2Win++; }
+    }
+
+    const marginMm = Math.round(Math.abs(closestMargin) * 1000);
+    if (closeCall && (state.mode === 'rival' || state.mode === 'ranked' || state.mode === 'spectate')) {
+      state.match.pendingCall = { winner, x, z, isOut, marginMm, challenged: false };
+      showChallengePrompt(isOut, winner);
+    } else {
+      state.match.pendingCall = null;
+      hideChallengePrompt();
+    }
+    awardPoint(winner, reason);
+  }
+
+  function showChallengePrompt(isOut, winner) {
+    const bar = document.getElementById('challenge-prompt');
+    const txt = document.getElementById('challenge-prompt-text');
+    const b1 = document.getElementById('btn-challenge-yes');
+    const b2 = document.getElementById('btn-challenge-alt');
+    if (state.mode === 'spectate') {
+      txt.textContent = '压线争议球！沙发裁判请投票：';
+      b1.textContent = '界内 (1)'; b2.style.display = 'inline-block'; b2.textContent = '界外 (2)';
+      bar.classList.add('show');
+    } else if (state.match.hawkEyeP1 > 0 && winner === 2) {
+      txt.textContent = `压线判${isOut ? '出界' : '界内'}！剩余鹰眼 ${state.match.hawkEyeP1} 次`;
+      b1.textContent = '鹰眼挑战'; b2.style.display = 'none';
+      bar.classList.add('show');
+    }
+  }
+  function hideChallengePrompt() { document.getElementById('challenge-prompt').classList.remove('show'); }
+
+  function triggerHawkEye(armchairGuess) {
+    const call = state.match.pendingCall;
+    if (!call || call.challenged) return;
+    call.challenged = true; hideChallengePrompt(); state.paused = true;
+
+    const modal = document.getElementById('hawkeye-modal');
+    const sub = document.getElementById('hawkeye-sub');
+    const verdict = document.getElementById('hawkeye-verdict');
+    modal.classList.add('open');
+
+    const cv = document.getElementById('hawkeye-canvas');
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#145340'; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(210, 0, 20, cv.height);
+    ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.font = 'bold 14px Inter, sans-serif';
+    ctx.fillText('界内 IN', 90, 32); ctx.fillText('界外 OUT', 280, 32);
+
+    const px = call.isOut ? 235 + Math.min(140, call.marginMm * 0.4) : 205 - Math.min(140, call.marginMm * 0.4);
+    ctx.beginPath(); ctx.ellipse(px, 110, 16, 12, 0, 0, Math.PI * 2);
+    ctx.fillStyle = call.isOut ? '#ff5c6c' : '#38e59d'; ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+
+    if (armchairGuess !== undefined) {
+      const ok = (armchairGuess === 'out') === call.isOut;
+      sub.textContent = `观众投票 64% 与鹰眼一致 · 你的判断：${ok ? '精准命中！' : '差之毫厘'}`;
+    } else {
+      const overturned = Math.random() < 0.35;
+      if (overturned) {
+        sub.textContent = '挑战成功！司线误判，改判你得分且保留鹰眼次数。';
+        state.match.p2Pts = Math.max(0, state.match.p2Pts - 1); state.match.p1Pts++;
+        updateScoreHUD();
+      } else {
+        state.match.hawkEyeP1 = Math.max(0, state.match.hawkEyeP1 - 1);
+        sub.textContent = `维持原判，剩余鹰眼次数：${state.match.hawkEyeP1}`;
+      }
+    }
+    verdict.textContent = call.isOut ? `OUT · 出界 ${call.marginMm} 毫米` : `IN · 压线界内 ${call.marginMm} 毫米`;
+    verdict.style.color = call.isOut ? 'var(--danger)' : 'var(--accent)';
+    AudioSys.playWhistle(!call.isOut);
+  }
+
+  function awardPoint(winner, reason) {
+    const m = state.match;
+    if (winner === 1) { m.p1Pts++; m.stats.posturePts[state.p1.posture]++; }
+    else m.p2Pts++;
+    m.server = winner; m.rallyCount = 0;
+    AudioSys.playWhistle(winner === 1);
+    if (m.bestRally >= 5) { AudioSys.playClap(); state.crowdMood = Math.min(100, state.crowdMood + 8); }
+
+    showCallout(reason, `${String(m.p1Pts).padStart(2, '0')} - ${String(m.p2Pts).padStart(2, '0')}`);
+    if (state.mode === 'spectate') {
+      const wName = winner === 1 ? state.spectateP1.name : state.spectateP2.name;
+      document.getElementById('spectate-ticker').textContent = `解说席：${wName} 拿下这一分（${reason}），比分 ${m.p1Pts}:${m.p2Pts}！`;
+      document.getElementById('spectate-crowd-mood').textContent = `现场热度 ${state.crowdMood}%`;
+    }
+
+    const maxCap = m.targetPts + 9;
+    const p1Won = (m.p1Pts >= m.targetPts && m.p1Pts - m.p2Pts >= 2) || m.p1Pts >= maxCap;
+    const p2Won = (m.p2Pts >= m.targetPts && m.p2Pts - m.p1Pts >= 2) || m.p2Pts >= maxCap;
+    if (p1Won || p2Won) {
+      if (p1Won) m.p1Games++; else m.p2Games++;
+      const need = Math.ceil(m.bestOf / 2);
+      if (m.p1Games >= need || m.p2Games >= need) {
+        m.phase = 'over'; updateScoreHUD();
+        setTimeout(() => showMatchReport(m.p1Games >= need), 900);
+        return;
+      } else {
+        m.p1Pts = 0; m.p2Pts = 0; m.hawkEyeP1 = 2; m.hawkEyeP2 = 2;
+        state.p1.reserve = Math.min(100, state.p1.reserve + 18);
+        state.p2.reserve = Math.min(100, state.p2.reserve + 18);
+        showCallout(p1Won ? '拿下本局！' : '对手拿下本局', `局分 ${m.p1Games} : ${m.p2Games}`);
+      }
+    }
+    m.phase = 'between'; m.phaseTimer = 1.35;
+    updateScoreHUD();
+  }
+
+  function setupServePosition() {
+    const m = state.match;
+    const rightBox = (m.server === 1 ? m.p1Pts : m.p2Pts) % 2 === 0;
+    state.p1.x = rightBox ? 1.1 : -1.1; state.p1.z = 2.6; state.p1.queuedShot = null;
+    state.p2.x = rightBox ? -1.1 : 1.1; state.p2.z = -2.6;
+    state.p1.stamina = Math.min(state.p1.reserve, state.p1.stamina + 22);
+    state.p2.stamina = Math.min(state.p2.reserve, state.p2.stamina + 22);
+    state.p1.aiDelay = 0.6; state.p2.aiDelay = 0.6;
+
+    const srv = m.server === 1 ? state.p1 : state.p2;
+    state.shuttle.x = srv.x + (m.server === 1 ? 0.25 : -0.25);
+    state.shuttle.y = 1.25;
+    state.shuttle.z = srv.z + (m.server === 1 ? -0.35 : 0.35);
+    state.shuttle.active = false;
+    m.phase = 'serve';
+
+    const fab = document.getElementById('serve-fab');
+    if (m.server === 1 && state.mode !== 'spectate' && state.mode !== 'attract') {
+      fab.classList.add('show');
+    } else {
+      fab.classList.remove('show');
+    }
+  }
+
+  function showMatchReport(p1Won) {
+    if (state.mode === 'spectate') {
+      const wn = p1Won ? state.spectateP1.name : state.spectateP2.name;
+      showCallout(`比赛结束 · ${wn} 获胜`, '即将开启下一场对决');
+      setTimeout(() => startSpectate(state.spectateP1.id, state.spectateP2.id), 2400);
+      return;
+    }
+    state.paused = true;
+    document.getElementById('serve-fab').classList.remove('show');
+    const m = state.match;
+    document.getElementById('rep-title').textContent = p1Won ? '胜利！' : '惜败';
+    document.getElementById('rep-title').style.color = p1Won ? 'var(--accent)' : 'var(--danger)';
+    const oppName = state.mode === 'local2p' ? '2P 玩家' : state.rival.name;
+    document.getElementById('rep-score-line').textContent = `${profile.name} ${m.p1Games}局 (${m.p1Pts}) — ${oppName} ${m.p2Games}局 (${m.p2Pts})`;
+
+    const unlockEl = document.getElementById('rep-unlock-banner');
+    unlockEl.style.display = 'none';
+    if (state.mode === 'rival' && p1Won && !profile.beatenRivals.includes(state.rival.id)) {
+      profile.beatenRivals.push(state.rival.id);
+      profile.unlockedKits.push(state.rival.id);
+      unlockEl.textContent = `首次击败 ${state.rival.name}！已解锁专属球衣：${state.rival.kitName}`;
+      unlockEl.style.display = 'block';
+    }
+    if (state.mode === 'ranked') {
+      const delta = p1Won ? 24 : -18;
+      profile.elo = Math.max(800, profile.elo + delta);
+      if (p1Won) profile.wins++; else profile.losses++;
+      unlockEl.textContent = `排位积分 ${delta > 0 ? '+' + delta : delta} → 当前 ${profile.elo}（${getTierName(profile.elo)}）`;
+      unlockEl.style.display = 'block';
+    }
+    saveProfile(); renderProfileHeader();
+
+    const st = m.stats;
+    document.getElementById('rep-stats-grid').innerHTML = `
+      <div class="mode-card"><div class="rival-meta">最高杀球球速</div><div class="rival-name" style="color:var(--accent)">${m.maxSpeed} km/h</div></div>
+      <div class="mode-card"><div class="rival-meta">最长多拍</div><div class="rival-name">${m.bestRally} 拍</div></div>
+      <div class="mode-card"><div class="rival-meta">制胜分 / 非受迫失误</div><div class="rival-name">${st.p1Win} / ${st.p1UE}</div></div>
+      <div class="mode-card"><div class="rival-meta">站姿得分（稳/常/激）</div><div class="rival-name">${st.posturePts.safe} / ${st.posturePts.normal} / ${st.posturePts.aggr}</div></div>
+    `;
+    document.getElementById('report-modal').classList.add('open');
+  }
+
+  /* =========================================================
+     8. MOBILE TOUCH JOYSTICK + PRESS-AND-SWIPE SHOT CONTROLS
+     ========================================================= */
+  const joyZone = document.getElementById('joy-zone');
+  const joyKnob = document.getElementById('joy-knob');
+  const JOY_MAX = 46;
+
+  function updateJoyVisual() {
+    joyKnob.style.transform = `translate(${joy.dx * JOY_MAX}px, ${joy.dy * JOY_MAX}px)`;
+  }
+
+  joyZone.addEventListener('pointerdown', e => {
+    e.preventDefault(); AudioSys.init();
+    joy.active = true; joy.id = e.pointerId;
+    joyZone.setPointerCapture(e.pointerId);
+    handleJoyMove(e);
+  });
+  joyZone.addEventListener('pointermove', e => {
+    if (!joy.active || e.pointerId !== joy.id) return;
+    handleJoyMove(e);
+  });
+  function endJoy(e) {
+    if (!joy.active || e.pointerId !== joy.id) return;
+    joy.active = false; joy.id = null; joy.dx = 0; joy.dy = 0;
+    updateJoyVisual();
+  }
+  joyZone.addEventListener('pointerup', endJoy);
+  joyZone.addEventListener('pointercancel', endJoy);
+
+  function handleJoyMove(e) {
+    const r = joyZone.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let dx = (e.clientX - cx) / JOY_MAX;
+    let dy = (e.clientY - cy) / JOY_MAX;
+    const mag = Math.hypot(dx, dy);
+    if (mag > 1) { dx /= mag; dy /= mag; }
+    joy.dx = dx; joy.dy = dy;
+    updateJoyVisual();
+  }
+
+  // Right Press-and-Swipe Shot Buttons (Directly inspired by Solo Squash Mobile!)
+  document.querySelectorAll('.shot-btn').forEach(btn => {
+    const shotType = btn.getAttribute('data-shot');
+    btn.addEventListener('pointerdown', e => {
+      e.preventDefault(); AudioSys.init();
+      if (state.paused || state.mode === 'spectate') return;
+      btn.setPointerCapture(e.pointerId);
+      touchShot.active = true; touchShot.id = e.pointerId; touchShot.type = shotType;
+      touchShot.startX = e.clientX; touchShot.startY = e.clientY;
+      touchShot.swipeX = 0; touchShot.swipeY = 0; touchShot.btnEl = btn;
+
+      const useMod = mobileShiftToggle || !!(keys['ShiftLeft'] || keys['ShiftRight']);
+      btn.classList.add('holding');
+      if (useMod) btn.classList.add('mod');
+
+      state.p1.chargeKey = shotType;
+      state.p1.chargeTime = 0;
+      state.p1.chargeShift = useMod;
+      state.p1.strokePrep = shotType;
+
+      // Instant serve on tap if serving
+      if (state.match.phase === 'serve' && state.match.server === 1) {
+        executePlayerShot(1, shotType, 0.3, false, 0, 0);
+      }
+    });
+
+    btn.addEventListener('pointermove', e => {
+      if (!touchShot.active || e.pointerId !== touchShot.id) return;
+      const dx = Math.max(-1, Math.min(1, (e.clientX - touchShot.startX) / 48));
+      const dy = Math.max(-1, Math.min(1, (e.clientY - touchShot.startY) / 48));
+      touchShot.swipeX = dx; touchShot.swipeY = dy;
+    });
+
+    function releaseTouchShot(e) {
+      if (!touchShot.active || e.pointerId !== touchShot.id) return;
+      btn.classList.remove('holding', 'mod');
+      const useMod = state.p1.chargeShift;
+      const aimX = touchShot.swipeX;
+      const aimZ = touchShot.swipeY;
+      const cTime = state.p1.chargeTime;
+
+      touchShot.active = false; touchShot.id = null;
+      state.p1.chargeKey = null; state.p1.chargeTime = 0;
+
+      if (state.match.phase === 'rally') {
+        const hitNow = executePlayerShot(1, shotType, cTime, useMod, aimX, aimZ);
+        // If in assisted mode and shuttle hasn't arrived yet, QUEUE the shot so player swings automatically at green moment!
+        if (!hitNow && profile.timing === 'assisted' && state.mode !== 'ranked' && state.shuttle.active && state.shuttle.hitBy === 2) {
+          state.p1.queuedShot = { type: shotType, shift: useMod, aimX, aimZ, charge: Math.max(0.28, cTime), timer: 1.1 };
+          state.p1.strokePrep = shotType;
+        }
+      }
+    }
+    btn.addEventListener('pointerup', releaseTouchShot);
+    btn.addEventListener('pointercancel', releaseTouchShot);
+  });
+
+  // Mobile Sub-Action Buttons
+  document.getElementById('serve-fab').addEventListener('click', () => {
+    AudioSys.init();
+    if (state.match.phase === 'serve' && state.match.server === 1) {
+      executePlayerShot(1, Math.random() < 0.5 ? 'clear' : 'drop', 0.3, false, (Math.random() - 0.5) * 0.8, 0);
+    }
+  });
+  document.getElementById('m-shift').addEventListener('click', () => {
+    AudioSys.init();
+    mobileShiftToggle = !mobileShiftToggle;
+    document.getElementById('m-shift').classList.toggle('active', mobileShiftToggle);
+    if (mobileShiftToggle) showToast('下一拍将触发气势变招！');
+  });
+  document.getElementById('m-lunge').addEventListener('click', () => {
+    AudioSys.init();
+    if (state.paused) return;
+    const now = performance.now();
+    if (now - lastSpaceTap < 320 && state.p1.stamina > 18) {
+      state.p1.diveTimer = 0.55; drainStamina(state.p1, 16); showToast('鱼跃飞身救球！');
+    } else if (state.p1.stamina > 8) {
+      state.p1.lungeTimer = 0.36; drainStamina(state.p1, 6);
+    }
+    lastSpaceTap = now;
+  });
+  document.getElementById('m-trick').addEventListener('click', () => {
+    AudioSys.init();
+    if (state.paused || state.match.phase !== 'rally') return;
+    const ok = executePlayerShot(1, 'trick', 0.3, false, 0, 0);
+    if (!ok && profile.timing === 'assisted' && state.shuttle.active && state.shuttle.hitBy === 2) {
+      state.p1.queuedShot = { type: 'trick', shift: false, aimX: 0, aimZ: 0, charge: 0.3, timer: 1.0 };
+    }
+  });
+  function cyclePosture() {
+    const idx = (POSTURES.indexOf(state.p1.posture) + 1) % POSTURES.length;
+    state.p1.posture = POSTURES[idx];
+    document.getElementById('m-posture').textContent = '站姿:' + POSTURE_NAMES[state.p1.posture];
+    showToast(`站姿切换为：${POSTURE_NAMES[state.p1.posture]}`);
+    updateScoreHUD();
+  }
+  document.getElementById('m-posture').addEventListener('click', cyclePosture);
+  document.getElementById('p1-posture-pill').addEventListener('click', cyclePosture);
+
+  // Keyboard Input (Desktop Support)
+  const SHOT_MAP_P1 = { KeyJ: 'clear', Digit1: 'clear', KeyK: 'smash', Digit2: 'smash', KeyL: 'drop', Digit3: 'drop', KeyI: 'net', Digit4: 'net', KeyX: 'trick' };
+  const SHOT_MAP_P2 = { KeyN: 'clear', KeyM: 'smash', Comma: 'drop', Period: 'net' };
+
+  window.addEventListener('keydown', e => {
+    AudioSys.init();
+    if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'SELECT')) return;
+    if (e.code === 'KeyP' || e.code === 'Escape') {
+      e.preventDefault();
+      if (document.getElementById('menu-modal').classList.contains('open')) closeMenu();
+      else openMenu();
+      return;
+    }
+    if (state.paused) return;
+
+    if (state.mode === 'spectate') {
+      if (e.code === 'Space') { e.preventDefault(); spectateClap(); }
+      if (e.code === 'Digit1') { if (state.match.pendingCall && !state.match.pendingCall.challenged) triggerHawkEye('in'); else spectateCheer(1); }
+      if (e.code === 'Digit2') { if (state.match.pendingCall && !state.match.pendingCall.challenged) triggerHawkEye('out'); else spectateCheer(2); }
+      if (e.code === 'Digit3') spectateOoh();
+      if (e.code === 'KeyC') cycleCamera();
+      return;
+    }
+    if (e.code === 'KeyV' && state.match.pendingCall && !state.match.pendingCall.challenged) { triggerHawkEye(); return; }
+    if (e.code === 'KeyC') { cycleCamera(); return; }
+    if (e.code === 'KeyO') { toggleSlowMo(); return; }
+    if (e.code === 'KeyR') { startReplay(); return; }
+    if (e.code === 'KeyG') { applyCourtTheme((profile.courtIdx + 1) % COURTS.length); showToast(`球馆：${COURTS[profile.courtIdx].name}`); return; }
+    if (e.code === 'Tab') { e.preventDefault(); cyclePosture(); return; }
+
+    if (e.code === 'Space' && !keys['Space']) {
+      e.preventDefault();
+      const now = performance.now();
+      if (now - lastSpaceTap < 280 && state.p1.stamina > 18) {
+        state.p1.diveTimer = 0.55; drainStamina(state.p1, 16); showToast('鱼跃飞身救球！');
+      } else if (state.p1.stamina > 8) {
+        state.p1.lungeTimer = 0.36; drainStamina(state.p1, 6);
+      }
+      lastSpaceTap = now;
+    }
+
+    if (!keys[e.code]) {
+      if (SHOT_MAP_P1[e.code]) {
+        state.p1.chargeKey = SHOT_MAP_P1[e.code];
+        state.p1.chargeTime = 0;
+        state.p1.chargeShift = !!(keys['ShiftLeft'] || keys['ShiftRight'] || mobileShiftToggle);
+        state.p1.strokePrep = SHOT_MAP_P1[e.code];
+      }
+      if (state.mode === 'local2p' && SHOT_MAP_P2[e.code]) {
+        state.p2.chargeKey = SHOT_MAP_P2[e.code]; state.p2.chargeTime = 0; state.p2.chargeShift = false;
+      }
+    }
+    keys[e.code] = true;
+  });
+
+  window.addEventListener('keyup', e => {
+    keys[e.code] = false;
+    if (state.paused) return;
+    if (SHOT_MAP_P1[e.code] && state.p1.chargeKey === SHOT_MAP_P1[e.code]) {
+      const aimX = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+      const aimZ = (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) - (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0);
+      const cTime = state.p1.chargeTime, sh = state.p1.chargeShift || keys['ShiftLeft'] || keys['ShiftRight'];
+      const st = state.p1.chargeKey;
+      state.p1.chargeKey = null; state.p1.chargeTime = 0;
+      const ok = executePlayerShot(1, st, cTime, sh, aimX, aimZ);
+      if (!ok && profile.timing === 'assisted' && state.mode !== 'ranked' && state.shuttle.active && state.shuttle.hitBy === 2) {
+        state.p1.queuedShot = { type: st, shift: sh, aimX, aimZ, charge: Math.max(0.28, cTime), timer: 1.1 };
+        state.p1.strokePrep = st;
+      }
+    }
+    if (state.mode === 'local2p' && SHOT_MAP_P2[e.code] && state.p2.chargeKey === SHOT_MAP_P2[e.code]) {
+      const aimX = (keys['ArrowRight'] ? 1 : 0) - (keys['ArrowLeft'] ? 1 : 0);
+      const aimZ = (keys['ArrowDown'] ? 1 : 0) - (keys['ArrowUp'] ? 1 : 0);
+      executePlayerShot(2, state.p2.chargeKey, state.p2.chargeTime, false, aimX, aimZ);
+      state.p2.chargeKey = null; state.p2.chargeTime = 0;
+    }
+  });
+
+  /* =========================================================
+     9. PHYSICS, SMART FOOTWORK ASSIST & PROCEDURAL SKELETON
+     ========================================================= */
+  function updateHumanPlayer(playerNum, dt) {
+    const p = playerNum === 1 ? state.p1 : state.p2;
+    const isP1 = playerNum === 1;
+    let mx = 0, mz = 0;
+    if (isP1) {
+      if (joy.active) { mx = joy.dx; mz = joy.dy; }
+      else if (state.mode === 'local2p') {
+        mx = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0);
+        mz = (keys['KeyS'] ? 1 : 0) - (keys['KeyW'] ? 1 : 0);
+      } else {
+        mx = ((keys['KeyD'] || keys['ArrowRight']) ? 1 : 0) - ((keys['KeyA'] || keys['ArrowLeft']) ? 1 : 0);
+        mz = ((keys['KeyS'] || keys['ArrowDown']) ? 1 : 0) - ((keys['KeyW'] || keys['ArrowUp']) ? 1 : 0);
+      }
+    } else {
+      mx = (keys['ArrowRight'] ? 1 : 0) - (keys['ArrowLeft'] ? 1 : 0);
+      mz = (keys['ArrowDown'] ? 1 : 0) - (keys['ArrowUp'] ? 1 : 0);
+    }
+
+    const len = Math.hypot(mx, mz);
+    const speedBase = p.diveTimer > 0 ? 7.8 : (p.lungeTimer > 0 ? 7.0 : 5.65);
+    const tiredScale = 0.74 + 0.26 * (p.stamina / 100);
+    const effSpeed = speedBase * tiredScale;
+
+    if (len > 0.05) {
+      const nx = mx / Math.max(1, len), nz = mz / Math.max(1, len);
+      p.vx = nx * effSpeed; p.vz = nz * effSpeed;
+      p.x += p.vx * dt; p.z += p.vz * dt;
+      p.moveSpeed = Math.hypot(p.vx, p.vz);
+      drainStamina(p, dt * (p.posture === 'aggr' ? 5.6 : (p.posture === 'safe' ? 3.0 : 4.2)));
+    } else {
+      p.vx = 0; p.vz = 0; p.moveSpeed = 0;
+      p.stamina = Math.min(p.reserve, p.stamina + dt * 10.5);
+    }
+
+    // Smart Footwork Assist + Auto-Swing on Queued Shot (Makes Mobile Play Feel Butter-Smooth!)
+    const s = state.shuttle;
+    if (isP1 && s.active && s.hitBy === 2 && state.mode !== 'ranked') {
+      const tx = Math.max(-2.7, Math.min(2.7, s.targetX));
+      const tz = Math.max(0.6, Math.min(6.6, s.targetZ));
+      const dx = tx - p.x, dz = tz - p.z;
+      const distToTarget = Math.hypot(dx, dz);
+
+      // Gentle magnetic step when auto-lunge is enabled & player is holding/queued or nearby
+      if (profile.autoLunge && (p.chargeKey || p.queuedShot || (len < 0.08 && distToTarget < 2.6))) {
+        if (distToTarget > 0.25) {
+          const assistSpd = (p.chargeKey || p.queuedShot) ? 4.4 : 2.9;
+          p.x += (dx / distToTarget) * assistSpd * dt;
+          p.z += (dz / distToTarget) * assistSpd * dt;
+          p.moveSpeed = Math.max(p.moveSpeed, assistSpd);
+        }
+      }
+
+      // Execute queued shot automatically right when shuttle enters the sweet spot!
+      if (p.queuedShot) {
+        p.queuedShot.timer -= dt;
+        const sDist = Math.hypot(s.x - p.x, s.z - p.z);
+        if (s.z > -0.2 && sDist < 2.05 && s.y < 2.45 && s.y > 0.35) {
+          executePlayerShot(1, p.queuedShot.type, p.queuedShot.charge, p.queuedShot.shift, p.queuedShot.aimX, p.queuedShot.aimZ);
+        } else if (p.queuedShot.timer <= 0) {
+          p.queuedShot = null; p.strokePrep = 'idle';
+        }
+      }
+      // Also auto-trigger if holding shot button in Assisted mode and shuttle is about to drop past waist!
+      if (profile.timing === 'assisted' && p.chargeKey && s.z > 0.1 && s.vy < 0 && s.y < 1.35 && Math.hypot(s.x - p.x, s.z - p.z) < 2.1) {
+        const aimX = touchShot.active ? touchShot.swipeX : ((keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0));
+        const aimZ = touchShot.active ? touchShot.swipeY : ((keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) - (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0));
+        executePlayerShot(1, p.chargeKey, p.chargeTime, p.chargeShift, aimX, aimZ);
+        p.chargeKey = null; p.chargeTime = 0;
+        if (touchShot.btnEl) touchShot.btnEl.classList.remove('holding', 'mod');
+      }
+    }
+
+    p.x = Math.max(-3.3, Math.min(3.3, p.x));
+    p.z = isP1 ? Math.max(0.45, Math.min(7.1, p.z)) : Math.max(-7.1, Math.min(-0.45, p.z));
+    if (p.chargeKey) p.chargeTime += dt;
+  }
+
+  function stepPhysics(dt) {
+    if (state.replaying) {
+      if (state.replayIdx < state.lastRallyFrames.length) {
+        const f = state.lastRallyFrames[Math.floor(state.replayIdx)];
+        if (f) {
+          state.p1.x = f.p1x; state.p1.z = f.p1z;
+          state.p2.x = f.p2x; state.p2.z = f.p2z;
+          state.shuttle.x = f.sx; state.shuttle.y = f.sy; state.shuttle.z = f.sz;
+        }
+        state.replayIdx += dt * 42;
+      } else { state.replaying = false; showToast('回放结束'); }
+      return;
+    }
+
+    if (state.match.phase === 'between') {
+      state.match.phaseTimer -= dt;
+      if (state.match.phaseTimer <= 0) { hideChallengePrompt(); setupServePosition(); }
+    } else if (state.mode === 'practice' || state.mode === 'drill') {
+      if (state.match.phaseTimer > 0) state.match.phaseTimer -= dt;
+    }
+
+    if (state.mode === 'attract' || state.mode === 'spectate') {
+      updateAI(1, state.mode === 'spectate' ? state.spectateP1 : RIVALS[5], dt);
+      updateAI(2, state.mode === 'spectate' ? state.spectateP2 : RIVALS[0], dt);
+    } else if (state.mode === 'local2p') {
+      updateHumanPlayer(1, dt); updateHumanPlayer(2, dt);
+    } else {
+      updateHumanPlayer(1, dt); updateAI(2, state.rival, dt);
+    }
+
+    [state.p1, state.p2].forEach(p => {
+      if (p.moveSpeed > 0.2) p.runPhase += dt * (4.5 + p.moveSpeed * 1.45);
+      if (p.swingAnim > 0) p.swingAnim = Math.max(0, p.swingAnim - dt);
+      if (p.splitStepTimer > 0) p.splitStepTimer = Math.max(0, p.splitStepTimer - dt);
+      if (p.lungeTimer > 0) p.lungeTimer = Math.max(0, p.lungeTimer - dt);
+      if (p.diveTimer > 0) p.diveTimer = Math.max(0, p.diveTimer - dt);
+      if (p.jumpTimer > 0) {
+        p.jumpTimer = Math.max(0, p.jumpTimer - dt);
+        p.y = Math.sin((p.jumpTimer / 0.46) * Math.PI) * 0.92;
+      } else if (p.splitStepTimer > 0) {
+        p.y = Math.sin((p.splitStepTimer / 0.22) * Math.PI) * 0.14;
+      } else {
+        p.y = 0;
+      }
+    });
+
+    const s = state.shuttle;
+    if (s.active) {
+      const prevZ = s.z;
+      const damp = Math.exp(-DRAG_K * dt);
+      s.vx *= damp; s.vz *= damp;
+      s.vy = (s.vy + GRAVITY / DRAG_K) * damp - GRAVITY / DRAG_K;
+      s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+
+      if ((prevZ > 0 && s.z <= 0) || (prevZ < 0 && s.z >= 0)) {
+        if (s.y < 1.44) {
+          s.vx *= 0.14; s.vz *= -0.14; s.vy = -1.5; AudioSys.playNetClip();
+        } else if (s.y < 1.56 && !s.netClipped) {
+          s.netClipped = true; s.vz *= 0.56; s.vy = Math.max(1.25, s.vy * 0.42);
+          AudioSys.playNetClip(); showCallout('擦网滚球！', '惊险滚过网带');
+        }
+      }
+
+      if (state.currentRallyFrames.length < 600) {
+        state.currentRallyFrames.push({ p1x: state.p1.x, p1z: state.p1.z, p2x: state.p2.x, p2z: state.p2.z, sx: s.x, sy: s.y, sz: s.z });
+      }
+      if (s.y <= 0.06) { s.y = 0.06; resolveShuttleLand(); }
+    }
+  }
+
+  /* =========================================================
+     FLUID MULTI-JOINT PROCEDURAL ANIMATION (LERPED EVERY FRAME)
+     ========================================================= */
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  function animateAthleticRig(mesh, p, isP1, timeSec) {
+    mesh.position.set(p.x, p.y, p.z);
+    const u = mesh.userData;
+    const k = 0.22; // Smooth interpolation rate
+
+    // Target joint angles
+    let pelvisY = 0.88, pelvisPitch = 0.10, torsoYaw = 0, torsoPitch = 0.08;
+    let rShX = -0.55, rShZ = 0.22, rElX = -0.85, rWrX = -0.1;
+    let lShX = -0.35, lShZ = -0.25, lElX = -0.65;
+    let lHipX = 0.16, lKneeX = -0.32, rHipX = -0.12, rKneeX = -0.28;
+
+    // 1. Running Stride Cycle vs Athletic Ready Bounce
+    if (p.diveTimer > 0) {
+      // Full Horizontal Superman Dive!
+      pelvisY = 0.34; pelvisPitch = -1.25; torsoPitch = -0.15;
+      rShX = -2.85; rElX = -0.12; lShX = -2.3; lElX = -0.4;
+      lHipX = 0.45; lKneeX = -0.2; rHipX = 0.25; rKneeX = -0.35;
+    } else if (p.jumpTimer > 0) {
+      // Jump Smash Scissor-Kick Pose!
+      pelvisY = 0.92; torsoPitch = -0.22; torsoYaw = -0.55;
+      lHipX = -0.55; lKneeX = -0.85; rHipX = 0.55; rKneeX = -0.65;
+    } else if (p.lungeTimer > 0) {
+      // Deep Badminton Forehand/Net Lunge!
+      pelvisY = 0.62; pelvisPitch = 0.32; torsoYaw = 0.35;
+      rHipX = -1.05; rKneeX = 1.05; lHipX = 0.72; lKneeX = 0.25;
+      rShX = -1.35; rElX = -0.18; lShX = 0.65; lShZ = -0.65; lElX = -0.2;
+    } else if (p.moveSpeed > 0.35) {
+      const ph = p.runPhase;
+      const stride = Math.sin(ph);
+      const lift = Math.cos(ph);
+      pelvisY = 0.86 + Math.abs(lift) * 0.055;
+      pelvisPitch = 0.18;
+      lHipX = stride * 0.72;
+      lKneeX = Math.max(0, -lift * 0.85) + 0.15;
+      rHipX = -stride * 0.72;
+      rKneeX = Math.max(0, lift * 0.85) + 0.15;
+      lShX = -stride * 0.55 - 0.2;
+      lElX = -0.75;
+    } else {
+      // Athletic crouched ready stance with breathing bounce
+      const breath = Math.sin(timeSec * 4.2 + (isP1 ? 0 : 1.7));
+      pelvisY = 0.84 + breath * 0.025;
+      lHipX = -0.24; lKneeX = 0.48;
+      rHipX = -0.20; rKneeX = 0.44;
+      rShX = -0.68 + breath * 0.05; rElX = -0.95;
+      lShX = -0.45 - breath * 0.04; lElX = -0.75;
+    }
+
+    // 2. Stroke Preparation (Trophy Pose / Coil — Readable Opponent!)
+    if (p.swingAnim > 0) {
+      // 3-Phase Whip Swing: 0..1 progress
+      const prog = 1 - p.swingAnim / 0.34;
+      const isOverhead = p.swingType === 'smash' || p.swingType === 'clear' || p.swingType === 'drop';
+      if (isOverhead) {
+        // Explosive overhead whip & torso uncoil!
+        const whip = Math.sin(Math.min(1, prog * 1.45) * Math.PI);
+        torsoYaw = lerp(-0.68, 0.58, prog) * p.swingSide;
+        torsoPitch = lerp(-0.18, 0.34, prog);
+        rShX = lerp(-2.95, 0.65, Math.min(1, prog * 1.25));
+        rShZ = lerp(0.35, -0.35, prog);
+        rElX = lerp(-1.35, -0.15, whip);
+        rWrX = lerp(-0.4, 0.55, prog);
+        lShX = lerp(-1.8, 0.45, prog); lShZ = -0.55;
+      } else {
+        // Crisp underarm net/lift whip
+        torsoYaw = lerp(-0.4, 0.45, prog) * p.swingSide;
+        rShX = lerp(0.55, -1.65, Math.min(1, prog * 1.3));
+        rElX = lerp(-0.5, -0.2, prog);
+        rWrX = lerp(0.3, -0.45, prog);
+      }
+    } else if (p.strokePrep === 'smash' || p.strokePrep === 'clear') {
+      // Classic Badminton Trophy Pose (sideways coil, left hand pointing up!)
+      torsoYaw = -0.68; torsoPitch = -0.14;
+      rShX = -2.65; rShZ = 0.42; rElX = -1.42;
+      lShX = -2.05; lShZ = -0.25; lElX = -0.25;
+    } else if (p.strokePrep === 'drop') {
+      torsoYaw = -0.52; torsoPitch = -0.05;
+      rShX = -2.25; rShZ = 0.35; rElX = -1.25;
+      lShX = -1.55; lShZ = -0.3;
+    } else if (p.strokePrep === 'net') {
+      torsoYaw = 0.25; torsoPitch = 0.26;
+      rShX = -1.15; rElX = -0.25;
+      lShX = 0.35; lShZ = -0.45;
+    }
+
+    // Apply smooth lerps to skeletal hierarchy
+    u.pelvis.position.y = lerp(u.pelvis.position.y, pelvisY, k);
+    u.pelvis.rotation.x = lerp(u.pelvis.rotation.x, pelvisPitch, k);
+    u.torsoPivot.rotation.y = lerp(u.torsoPivot.rotation.y, torsoYaw, k);
+    u.torsoPivot.rotation.x = lerp(u.torsoPivot.rotation.x, torsoPitch, k);
+
+    u.rightArm.shoulder.rotation.x = lerp(u.rightArm.shoulder.rotation.x, rShX, 0.35);
+    u.rightArm.shoulder.rotation.z = lerp(u.rightArm.shoulder.rotation.z, rShZ, 0.30);
+    u.rightArm.elbow.rotation.x = lerp(u.rightArm.elbow.rotation.x, rElX, 0.35);
+    u.rightArm.wrist.rotation.x = lerp(u.rightArm.wrist.rotation.x, rWrX, 0.35);
+
+    u.leftArm.shoulder.rotation.x = lerp(u.leftArm.shoulder.rotation.x, lShX, k);
+    u.leftArm.shoulder.rotation.z = lerp(u.leftArm.shoulder.rotation.z, lShZ, k);
+    u.leftArm.elbow.rotation.x = lerp(u.leftArm.elbow.rotation.x, lElX, k);
+
+    u.leftLeg.hip.rotation.x = lerp(u.leftLeg.hip.rotation.x, lHipX, k);
+    u.leftLeg.knee.rotation.x = lerp(u.leftLeg.knee.rotation.x, lKneeX, k);
+    u.rightLeg.hip.rotation.x = lerp(u.rightLeg.hip.rotation.x, rHipX, k);
+    u.rightLeg.knee.rotation.x = lerp(u.rightLeg.knee.rotation.x, rKneeX, k);
+
+    // Head tracks the shuttlecock!
+    const s = state.shuttle;
+    const lookYaw = Math.max(-0.6, Math.min(0.6, Math.atan2(s.x - p.x, (isP1 ? p.z - s.z : s.z - p.z) + 2) * (isP1 ? -1 : 1)));
+    const lookPitch = Math.max(-0.45, Math.min(0.45, (s.y - 1.55) * 0.14));
+    u.headPivot.rotation.y = lerp(u.headPivot.rotation.y, lookYaw, 0.15);
+    u.headPivot.rotation.x = lerp(u.headPivot.rotation.x, -lookPitch, 0.15);
+
+    u.footRing.material.color.setHex(p.stamina < 25 ? 0xff5c6c : (p.queuedShot ? 0x38e59d : 0x38bdf8));
+  }
+
+  function syncVisuals(timeSec) {
+    animateAthleticRig(p1Mesh, state.p1, true, timeSec);
+    animateAthleticRig(p2Mesh, state.p2, false, timeSec);
+
+    const s = state.shuttle;
+    shuttleGroup.position.set(s.x, s.y, s.z);
+    if (s.active && Math.hypot(s.vx, s.vy, s.vz) > 0.2) {
+      shuttleGroup.lookAt(s.x + s.vx, s.y + s.vy, s.z + s.vz);
+    }
+    shuttleShadow.position.set(s.x, 0.016, s.z);
+    const shScale = Math.max(0.45, 1.15 - s.y * 0.12);
+    shuttleShadow.scale.set(shScale, shScale, 1);
+
+    // Incoming landing predictor on P1 side
+    if (s.active && s.hitBy === 2 && state.mode !== 'spectate' && state.mode !== 'attract') {
+      incomingMarker.visible = true;
+      incomingMarker.position.set(s.targetX, 0.019, s.targetZ);
+      const pulse = 0.88 + Math.sin(timeSec * 9) * 0.14;
+      incomingMarker.scale.set(pulse, pulse, 1);
+    } else {
+      incomingMarker.visible = false;
+    }
+
+    // Live Aiming Reticle on Opponent Court while holding a shot button!
+    if ((state.p1.chargeKey || touchShot.active) && state.mode !== 'spectate' && state.mode !== 'attract') {
+      const ax = touchShot.active ? touchShot.swipeX : ((keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0));
+      const az = touchShot.active ? touchShot.swipeY : ((keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) - (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0));
+      const weight = Math.min(1, Math.max(0.25, state.p1.chargeTime / 0.38));
+      const aimPos = computeTargetCoords(true, state.p1.chargeKey || touchShot.type, weight, state.p1.chargeShift, ax, az);
+      aimReticle.visible = true;
+      aimReticle.position.set(aimPos.tx, 0.024, aimPos.tz);
+      aimOuter.material.color.setHex(state.p1.chargeShift ? 0xb07cff : 0xfbbf24);
+    } else {
+      aimReticle.visible = false;
+    }
+
+    // Floating Timing Ring around incoming shuttle
+    const distP1 = Math.hypot(s.x - state.p1.x, s.z - state.p1.z);
+    if (s.active && s.hitBy === 2 && s.z > -1.0 && state.mode !== 'spectate' && state.mode !== 'attract') {
+      timingRingMesh.visible = true;
+      timingRingMesh.position.set(s.x, s.y, s.z);
+      timingRingMesh.lookAt(camera.position);
+      const shrink = Math.max(0.55, Math.min(2.1, distP1 * 0.8));
+      timingRingMesh.scale.set(shrink, shrink, 1);
+      const inGreen = distP1 < 2.05 && s.y < 2.5;
+      const mod = !!(keys['ShiftLeft'] || keys['ShiftRight'] || state.p1.chargeShift || mobileShiftToggle);
+      timingRingMesh.material.color.setHex(mod ? 0xb07cff : (inGreen ? 0x38e59d : 0xffb84d));
+    } else {
+      timingRingMesh.visible = false;
+    }
+
+    for (let i = TRAIL_LEN - 1; i > 0; i--) {
+      trailPositions[i * 3] = trailPositions[(i - 1) * 3];
+      trailPositions[i * 3 + 1] = trailPositions[(i - 1) * 3 + 1];
+      trailPositions[i * 3 + 2] = trailPositions[(i - 1) * 3 + 2];
+    }
+    trailPositions[0] = s.x; trailPositions[1] = s.y; trailPositions[2] = s.z;
+    trailGeo.attributes.position.needsUpdate = true;
+
+    crowdHeads.forEach(h => {
+      const amp = state.crowdTimer > 0 ? 0.18 : 0.03;
+      const spd = state.crowdTimer > 0 ? 14 : 2.4;
+      h.position.y = h.userData.baseY + Math.abs(Math.sin(timeSec * spd + h.userData.phase)) * amp;
+    });
+    if (state.crowdTimer > 0) state.crowdTimer -= 0.016;
+
+    // Responsive Camera Framing (auto-adjusts FOV/distance for portrait mobile vs desktop!)
+    const isPortrait = window.innerHeight > window.innerWidth;
+    const camZ = isPortrait ? 13.6 : 10.6;
+    const camY = isPortrait ? 6.8 : 5.2;
+
+    if (state.mode === 'attract') {
+      const ang = timeSec * 0.16;
+      camera.position.set(Math.sin(ang) * 10.5, 6.0, Math.cos(ang) * 11.2);
+      camera.lookAt(0, 1.1, 0);
+    } else if (state.camMode === 0) {
+      const tx = state.p1.x * 0.25;
+      camera.position.lerp(new THREE.Vector3(tx, camY, camZ), 0.08);
+      camera.lookAt(state.p1.x * 0.12, 1.0, -0.8);
+    } else if (state.camMode === 1) {
+      const netRally = Math.abs(s.z) < 2.2 && s.active;
+      const targetPos = netRally ? new THREE.Vector3(5.6, 3.8, 5.8) : new THREE.Vector3(s.x * 0.35, camY + 0.5, camZ - 0.3);
+      camera.position.lerp(targetPos, 0.06);
+      camera.lookAt(s.x * 0.22, 1.15, s.z * 0.22);
+    } else {
+      camera.position.lerp(new THREE.Vector3(0, isPortrait ? 11.5 : 9.6, isPortrait ? 14.2 : 11.6), 0.08);
+      camera.lookAt(0, 0.3, -0.4);
+    }
+
+    updateBarsHUD();
+  }
+
+  /* =========================================================
+     10. HUD & MENU UI RENDERING
+     ========================================================= */
+  function updateBarsHUD() {
+    function setBars(prefix, p) {
+      const sf = document.getElementById(prefix + '-stam');
+      sf.style.width = p.stamina.toFixed(1) + '%';
+      sf.classList.toggle('low', p.stamina < 25);
+      document.getElementById(prefix + '-res').style.width = (100 - p.reserve).toFixed(1) + '%';
+
+      const segCount = p.posture === 'aggr' ? 4 : 3;
+      const row = document.getElementById(prefix + '-mom-row');
+      if (row.children.length !== segCount) {
+        row.innerHTML = '';
+        for (let i = 0; i < segCount; i++) {
+          const d = document.createElement('div'); d.className = 'mom-seg';
+          d.innerHTML = '<div class="mom-seg-fill"></div>';
+          row.appendChild(d);
+        }
+      }
+      for (let i = 0; i < segCount; i++) {
+        const seg = row.children[i];
+        const fill = Math.max(0, Math.min(1, p.momentum - i));
+        seg.firstElementChild.style.width = (fill * 100) + '%';
+        seg.classList.toggle('full', fill >= 0.99);
+      }
+    }
+    setBars('p1', state.p1);
+    setBars('p2', state.p2);
+  }
+
+  function updateScoreHUD() {
+    const m = state.match;
+    document.getElementById('p1-pts').textContent = String(m.p1Pts).padStart(2, '0');
+    document.getElementById('p2-pts').textContent = String(m.p2Pts).padStart(2, '0');
+    document.getElementById('p1-games').textContent = m.p1Games + '局';
+    document.getElementById('p2-games').textContent = m.p2Games + '局';
+    document.getElementById('p1-serve-dot').classList.toggle('active', m.server === 1);
+    document.getElementById('p2-serve-dot').classList.toggle('active', m.server === 2);
+
+    const p1Pill = document.getElementById('p1-posture-pill');
+    p1Pill.textContent = POSTURE_NAMES[state.p1.posture];
+    p1Pill.className = 'posture-pill ' + (state.p1.posture === 'safe' ? 'safe' : (state.p1.posture === 'aggr' ? 'aggr' : ''));
+    document.getElementById('m-posture').textContent = '站姿:' + POSTURE_NAMES[state.p1.posture];
+
+    const p2Pill = document.getElementById('p2-posture-pill');
+    p2Pill.textContent = POSTURE_NAMES[state.p2.posture];
+    p2Pill.className = 'posture-pill ' + (state.p2.posture === 'safe' ? 'safe' : (state.p2.posture === 'aggr' ? 'aggr' : ''));
+  }
+
+  let calloutTimer = null;
+  function showCallout(main, sub) {
+    const mEl = document.getElementById('callout-main'), sEl = document.getElementById('callout-sub');
+    mEl.textContent = main; mEl.classList.add('show');
+    if (sub) { sEl.textContent = sub; sEl.classList.add('show'); } else sEl.classList.remove('show');
+    clearTimeout(calloutTimer);
+    calloutTimer = setTimeout(() => { mEl.classList.remove('show'); sEl.classList.remove('show'); }, 1700);
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 1700);
+  }
+
+  function renderProfileHeader() {
+    document.getElementById('prof-name').textContent = profile.name;
+    document.getElementById('prof-tier').textContent = `${getTierName(profile.elo)} · ELO ${profile.elo}`;
+    document.getElementById('ranked-elo-badge').textContent = `ELO ${profile.elo}`;
+    document.getElementById('rivals-beaten-count').textContent = `${profile.beatenRivals.length}/${RIVALS.length}`;
+    renderLeaderboard();
+    renderKitSelect();
+  }
+
+  function renderRivalsGrid() {
+    const grid = document.getElementById('rivals-grid');
+    grid.innerHTML = RIVALS.map(r => {
+      const beaten = profile.beatenRivals.includes(r.id);
+      return `
+        <div class="rival-card">
+          <div class="rival-top">
+            <div class="rival-name">${r.name} <span style="font-size:11px;color:var(--muted);font-weight:500;">${r.country}</span></div>
+            <span class="rival-rank">${r.rank}</span>
+          </div>
+          <div class="rival-meta">${r.en} · 积分 ${r.points} ${beaten ? '· <strong style="color:var(--accent)">已击败</strong>' : ''}</div>
+          <div class="rival-desc">${r.style}</div>
+          <div class="stat-bars">
+            <div>速度<div class="mini-meter"><div style="width:${Math.round((r.speed / 5.6) * 100)}%"></div></div></div>
+            <div>重杀<div class="mini-meter"><div style="width:${Math.round(r.smashFreq * 145)}%"></div></div></div>
+            <div>假动作<div class="mini-meter"><div style="width:${Math.round(r.deception * 165)}%"></div></div></div>
+          </div>
+          <button class="primary-btn" style="margin-top:4px;" data-rival-id="${r.id}">挑战 ${r.name}</button>
+        </div>`;
+    }).join('');
+    grid.querySelectorAll('[data-rival-id]').forEach(btn => {
+      btn.addEventListener('click', () => startRivalMatch(btn.getAttribute('data-rival-id')));
+    });
+  }
+
+  function renderDrillsGrid() {
+    const grid = document.getElementById('drills-grid');
+    grid.innerHTML = DRILLS.map(d => {
+      const done = profile.clearedDrills.includes(d.id);
+      return `
+        <div class="mode-card">
+          <div class="rival-top">
+            <div class="rival-name">${d.name}</div>
+            <span class="rival-rank" style="${done ? 'color:var(--accent);background:var(--accent-dim);' : ''}">${done ? '已通关' : '目标 ' + d.target}</span>
+          </div>
+          <div class="rival-desc">${d.desc}</div>
+          <button class="primary-btn" data-drill-id="${d.id}">${done ? '再次挑战' : '开始特训'}</button>
+        </div>`;
+    }).join('');
+    grid.querySelectorAll('[data-drill-id]').forEach(btn => {
+      btn.addEventListener('click', () => startDrill(btn.getAttribute('data-drill-id')));
+    });
+  }
+
+  function renderLeaderboard() {
+    const rows = LEADERBOARD_SEED.concat([{ name: profile.name + ' (你)', elo: profile.elo, w: profile.wins, l: profile.losses, isMe: true }]);
+    rows.sort((a, b) => b.elo - a.elo);
+    document.getElementById('leaderboard-body').innerHTML = rows.map((r, i) => `
+      <tr class="${r.isMe ? 'me' : ''}"><td>#${i + 1}</td><td>${r.name}</td><td>${getTierName(r.elo)}</td><td>${r.w}胜/${r.l}负</td><td><strong>${r.elo}</strong></td></tr>
+    `).join('');
+  }
+
+  function renderSpectateSelects() {
+    const opts = RIVALS.map(r => `<option value="${r.id}">${r.name} (${r.rank})</option>`).join('');
+    const s1 = document.getElementById('spec-p1'), s2 = document.getElementById('spec-p2');
+    s1.innerHTML = opts; s2.innerHTML = opts;
+    s1.value = 'shiyuqi'; s2.value = 'antonsen';
+  }
+
+  function renderKitSelect() {
+    const sel = document.getElementById('set-kit');
+    const items = DEFAULT_KITS.concat(RIVALS.filter(r => profile.unlockedKits.includes(r.id)).map(r => ({ id: r.id, name: r.kitName })));
+    sel.innerHTML = items.map(k => `<option value="${k.id}">${k.name}</option>`).join('');
+    sel.value = profile.selectedKit;
+  }
+
+  /* =========================================================
+     11. MODE LAUNCHERS
+     ========================================================= */
+  function resetMatchCore(targetPts, bestOf) {
+    state.p1 = makePlayerState(true);
+    state.p2 = makePlayerState(false);
+    state.match = {
+      p1Pts: 0, p2Pts: 0, p1Games: 0, p2Games: 0,
+      targetPts, bestOf, server: 1,
+      rallyCount: 0, bestRally: 0, maxSpeed: 0,
+      hawkEyeP1: 2, hawkEyeP2: 2,
+      phase: 'serve', phaseTimer: 0, pendingCall: null,
+      stats: { p1Win: 0, p1UE: 0, p2Win: 0, p2UE: 0, posturePts: { safe: 0, normal: 0, aggr: 0 } }
+    };
+    state.windX = 0; state.replaying = false;
+    state.lastRallyFrames = []; state.currentRallyFrames = [];
+    targetZoneMesh.visible = false;
+    document.getElementById('spectate-bar').classList.remove('show');
+    document.getElementById('mobile-controls').classList.remove('hidden');
+    document.getElementById('hud-speed').textContent = '0';
+    document.getElementById('hud-top-speed').textContent = '0';
+    document.getElementById('hud-rally').textContent = '0';
+    hideChallengePrompt();
+  }
+
+  function startRivalMatch(rivalId, seedCode) {
+    const r = RIVALS.find(x => x.id === rivalId) || RIVALS[0];
+    state.mode = 'rival'; state.rival = r;
+    const pts = parseInt(document.getElementById('opt-points').value, 10) || 11;
+    const games = parseInt(document.getElementById('opt-games').value, 10) || 1;
+    resetMatchCore(pts, games);
+    state.p2.posture = r.posture;
+    if (seedCode) {
+      const hash = seedCode.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
+      applyCourtTheme(hash % COURTS.length);
+      state.windX = ((hash % 7) - 3) * 0.22;
+      showToast(`房间 ${seedCode} 已载入`);
+    }
+    document.getElementById('hud-mode-label').textContent = seedCode ? `房间 ${seedCode}` : `名将 · ${r.rank}`;
+    document.getElementById('p1-name-hud').textContent = profile.name;
+    document.getElementById('p2-name-hud').textContent = r.name;
+    applyPlayerVisuals(); setupServePosition(); updateScoreHUD(); updatePracticeHUD(); closeMenu();
+  }
+
+  function startRankedMatch() {
+    const idx = Math.min(RIVALS.length - 1, Math.max(0, Math.floor((1600 - profile.elo) / 80)));
+    state.mode = 'ranked'; state.rival = RIVALS[idx];
+    resetMatchCore(11, 3); state.p2.posture = state.rival.posture;
+    document.getElementById('hud-mode-label').textContent = `排位 · ${getTierName(profile.elo)}`;
+    document.getElementById('p1-name-hud').textContent = profile.name;
+    document.getElementById('p2-name-hud').textContent = state.rival.name;
+    applyPlayerVisuals(); setupServePosition(); updateScoreHUD(); updatePracticeHUD(); closeMenu();
+    showToast('排位赛已开启严格手动挥拍！');
+  }
+
+  function startPractice(type) {
+    state.mode = 'practice'; state.practiceType = type; state.drill = null;
+    state.drillProgress = 0; state.drillAttempts = 0;
+    resetMatchCore(99, 1);
+    document.getElementById('hud-mode-label').textContent = '自由练习';
+    document.getElementById('p1-name-hud').textContent = profile.name;
+    document.getElementById('p2-name-hud').textContent = '发球机';
+    applyPlayerVisuals(); updateScoreHUD(); updatePracticeHUD(); closeMenu();
+    feedFromMachine();
+  }
+
+  function startDrill(drillId) {
+    const d = DRILLS.find(x => x.id === drillId) || DRILLS[0];
+    state.mode = 'drill'; state.drill = d; state.drillProgress = 0; state.drillAttempts = 0;
+    resetMatchCore(99, 1);
+    document.getElementById('hud-mode-label').textContent = `特训 · ${d.name}`;
+    document.getElementById('p1-name-hud').textContent = profile.name;
+    document.getElementById('p2-name-hud').textContent = '发球机';
+    if (d.zone) {
+      targetZoneMesh.visible = true;
+      targetZoneMesh.position.set(d.zone.x, 0.02, d.zone.z);
+      const sc = d.zone.r / 1.35; targetZoneMesh.scale.set(sc, sc, 1);
+    }
+    applyPlayerVisuals(); updateScoreHUD(); updatePracticeHUD(); closeMenu();
+    feedFromMachine();
+  }
+
+  function startLocal2P() {
+    state.mode = 'local2p'; resetMatchCore(11, 1);
+    document.getElementById('mobile-controls').classList.add('hidden');
+    document.getElementById('hud-mode-label').textContent = '同屏双人';
+    document.getElementById('p1-name-hud').textContent = '1P';
+    document.getElementById('p2-name-hud').textContent = '2P';
+    applyPlayerVisuals(); setupServePosition(); updateScoreHUD(); updatePracticeHUD(); closeMenu();
+  }
+
+  function startSpectate(id1, id2) {
+    state.mode = 'spectate';
+    state.spectateP1 = RIVALS.find(r => r.id === id1) || RIVALS[5];
+    state.spectateP2 = RIVALS.find(r => r.id === id2) || RIVALS[0];
+    resetMatchCore(11, 1);
+    state.p1.posture = state.spectateP1.posture; state.p2.posture = state.spectateP2.posture;
+    state.camMode = 1;
+    document.getElementById('mobile-controls').classList.add('hidden');
+    document.getElementById('hud-mode-label').textContent = '看台 LIVE 观战';
+    document.getElementById('p1-name-hud').textContent = state.spectateP1.name;
+    document.getElementById('p2-name-hud').textContent = state.spectateP2.name;
+    document.getElementById('spectate-bar').classList.add('show');
+    document.getElementById('spectate-ticker').textContent = `解说席：${state.spectateP1.name} 对阵 ${state.spectateP2.name} 即将发球！`;
+    applyPlayerVisuals(); setupServePosition(); updateScoreHUD(); updatePracticeHUD(); closeMenu();
+  }
+
+  function spectateClap() {
+    AudioSys.playClap(); state.crowdTimer = 1.1; state.crowdMood = Math.min(100, state.crowdMood + 4);
+    document.getElementById('spectate-crowd-mood').textContent = `现场热度 ${state.crowdMood}%`;
+    showToast('全场响起掌声！');
+  }
+  function spectateCheer(side) {
+    AudioSys.playClap(); state.crowdTimer = 1.0;
+    const name = side === 1 ? state.spectateP1.name : state.spectateP2.name;
+    document.getElementById('spectate-ticker').textContent = `看台呐喊：“${name} 加油！！稳住下一分！”`;
+  }
+  function spectateOoh() {
+    state.crowdTimer = 0.8;
+    document.getElementById('spectate-ticker').textContent = '全场惊呼：“Ooh!! 这一拍太绝了！”';
+  }
+
+  /* =========================================================
+     12. MENU & EVENT BINDINGS
+     ========================================================= */
+  function openMenu(tabName) {
+    state.paused = true;
+    document.getElementById('menu-modal').classList.add('open');
+    document.getElementById('report-modal').classList.remove('open');
+    document.getElementById('serve-fab').classList.remove('show');
+    document.getElementById('btn-resume').style.display = (state.mode !== 'attract') ? 'inline-block' : 'none';
+    renderProfileHeader(); renderRivalsGrid(); renderDrillsGrid();
+    if (tabName) switchTab(tabName);
+  }
+  function closeMenu() {
+    document.getElementById('menu-modal').classList.remove('open');
+    state.paused = false;
+    if (state.match.phase === 'serve' && state.match.server === 1 && state.mode !== 'spectate' && state.mode !== 'attract') {
+      document.getElementById('serve-fab').classList.add('show');
+    }
+  }
+  function switchTab(tabName) {
+    document.querySelectorAll('#menu-tabs .tab-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-tab') === tabName));
+    document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tabName));
+  }
+  function cycleCamera() {
+    state.camMode = (state.camMode + 1) % 3;
+    showToast(`视角：${['后场视角', '导播视角', '高空战术'][state.camMode]}`);
+  }
+  function toggleSlowMo() {
+    state.slowMo = !state.slowMo;
+    document.getElementById('btn-slow').classList.toggle('active', state.slowMo);
+    showToast(state.slowMo ? '慢动作 (0.45x)' : '恢复常速');
+  }
+  function startReplay() {
+    if (!state.lastRallyFrames.length) { showToast('暂无上一回合录像'); return; }
+    state.replaying = true; state.replayIdx = 0; showToast('回放上一回合...');
+  }
+
+  document.querySelectorAll('#menu-tabs .tab-btn').forEach(btn => btn.addEventListener('click', () => switchTab(btn.getAttribute('data-tab'))));
+  document.querySelectorAll('[data-practice]').forEach(btn => btn.addEventListener('click', () => startPractice(btn.getAttribute('data-practice'))));
+
+  document.getElementById('btn-resume').addEventListener('click', closeMenu);
+  document.getElementById('btn-menu').addEventListener('click', () => openMenu());
+  document.getElementById('btn-cam').addEventListener('click', cycleCamera);
+  document.getElementById('btn-slow').addEventListener('click', toggleSlowMo);
+  document.getElementById('btn-replay').addEventListener('click', startReplay);
+  document.getElementById('btn-touch-toggle').addEventListener('click', () => {
+    const mc = document.getElementById('mobile-controls');
+    mc.classList.toggle('hidden');
+    document.getElementById('btn-touch-toggle').classList.toggle('active', !mc.classList.contains('hidden'));
+  });
+  document.getElementById('btn-mute').addEventListener('click', () => {
+    profile.muted = !profile.muted;
+    document.getElementById('btn-mute').textContent = profile.muted ? '音效:关' : '音效:开';
+    saveProfile();
+  });
+
+  document.getElementById('btn-start-ranked').addEventListener('click', startRankedMatch);
+  document.getElementById('btn-start-local2p').addEventListener('click', startLocal2P);
+  document.getElementById('btn-start-spectate').addEventListener('click', () => {
+    startSpectate(document.getElementById('spec-p1').value, document.getElementById('spec-p2').value);
+  });
+  document.getElementById('btn-gen-code').addEventListener('click', () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = ''; for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+    document.getElementById('room-code-input').value = code;
+    showToast(`已生成房间码 ${code}`);
+  });
+  document.getElementById('btn-join-code').addEventListener('click', () => {
+    const code = document.getElementById('room-code-input').value.trim().toUpperCase();
+    if (code.length < 4) { showToast('请输入或生成 6 位房间码'); return; }
+    startRivalMatch(RIVALS[code.charCodeAt(0) % RIVALS.length].id, code);
+  });
+
+  document.getElementById('btn-challenge-yes').addEventListener('click', () => {
+    if (state.mode === 'spectate') triggerHawkEye('in'); else triggerHawkEye();
+  });
+  document.getElementById('btn-challenge-alt').addEventListener('click', () => triggerHawkEye('out'));
+  document.getElementById('btn-hawkeye-close').addEventListener('click', () => {
+    document.getElementById('hawkeye-modal').classList.remove('open'); state.paused = false;
+  });
+
+  document.getElementById('spec-clap').addEventListener('click', spectateClap);
+  document.getElementById('spec-cheer1').addEventListener('click', () => spectateCheer(1));
+  document.getElementById('spec-cheer2').addEventListener('click', () => spectateCheer(2));
+  document.getElementById('spec-ooh').addEventListener('click', spectateOoh);
+  document.getElementById('spec-cam').addEventListener('click', cycleCamera);
+  document.getElementById('spec-exit').addEventListener('click', () => openMenu('online'));
+
+  document.getElementById('btn-rep-rematch').addEventListener('click', () => {
+    document.getElementById('report-modal').classList.remove('open');
+    if (state.mode === 'ranked') startRankedMatch();
+    else if (state.mode === 'local2p') startLocal2P();
+    else startRivalMatch(state.rival.id);
+  });
+  document.getElementById('btn-rep-menu').addEventListener('click', () => openMenu());
+
+  document.getElementById('set-name').addEventListener('input', e => {
+    profile.name = e.target.value.trim() || '羽球旅人'; saveProfile(); renderProfileHeader();
+  });
+  document.getElementById('set-timing').addEventListener('change', e => {
+    profile.timing = e.target.value; document.getElementById('opt-timing-quick').value = profile.timing; saveProfile();
+  });
+  document.getElementById('opt-timing-quick').addEventListener('change', e => {
+    profile.timing = e.target.value; document.getElementById('set-timing').value = profile.timing; saveProfile();
+  });
+  document.getElementById('set-autolunge').addEventListener('change', e => {
+    profile.autoLunge = e.target.value === 'on'; saveProfile();
+  });
+  document.getElementById('set-court').addEventListener('change', e => applyCourtTheme(parseInt(e.target.value, 10) || 0));
+  document.getElementById('set-kit').addEventListener('change', e => {
+    profile.selectedKit = e.target.value; applyPlayerVisuals(); saveProfile();
+  });
+
+  /* =========================================================
+     13. INIT & LOOP
+     ========================================================= */
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  let lastTime = performance.now();
+  function animate(now) {
+    requestAnimationFrame(animate);
+    let dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    if (state.slowMo) dt *= 0.45;
+    if (!state.paused || state.mode === 'attract') stepPhysics(dt);
+    syncVisuals(now / 1000);
+    renderer.render(scene, camera);
+  }
+
+  window.onload = function() {
+    document.getElementById('set-name').value = profile.name;
+    document.getElementById('set-timing').value = profile.timing;
+    document.getElementById('opt-timing-quick').value = profile.timing;
+    document.getElementById('set-autolunge').value = profile.autoLunge ? 'on' : 'off';
+    document.getElementById('btn-mute').textContent = profile.muted ? '音效:关' : '音效:开';
+    applyCourtTheme(profile.courtIdx);
+    renderSpectateSelects();
+    renderProfileHeader();
+    renderRivalsGrid();
+    renderDrillsGrid();
+    applyPlayerVisuals();
+    setupServePosition();
+    updateScoreHUD();
+    requestAnimationFrame(animate);
+  };
+})();
+</script>
+</body>
+</html>
