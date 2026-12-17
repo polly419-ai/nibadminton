@@ -1,0 +1,3344 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>NI BADMINTON</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Fredoka:wght@600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  :root {
+    --ink: #141724;
+    --navy: #1b2848;
+    --navy-deep: #111a33;
+    --cream: #fff9eb;
+    --cream-dim: #f2e8cf;
+    --lime: #d2ff2e;
+    --mint: #2de39e;
+    --orange: #ff6b2c;
+    --gold: #ffd43b;
+    --cyan: #38c6ff;
+    --violet: #a86bff;
+    --danger: #ff4757;
+    --text: #141724;
+    --muted: #525d76;
+    --font-display: "Bungee", "Arial Black", "Impact", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --font-ui: "Fredoka", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: var(--navy-deep); color: var(--cream);
+    font-family: var(--font-ui);
+    touch-action: none;
+  }
+  #game-wrap { position: relative; width: 100%; height: 100%; overflow: hidden; }
+  #webgl-container { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #webgl-container canvas { display: block; width: 100%; height: 100%; }
+
+  /* Subtle warm arcade scan-vignette */
+  .vignette {
+    pointer-events: none; position: absolute; inset: 0; z-index: 3;
+    background: radial-gradient(circle at 50% 45%, transparent 58%, rgba(12, 18, 36, 0.44) 100%);
+  }
+
+  /* =========================================================
+     90s TV BROADCAST / ARCADE SCOREBUG HUD
+     ========================================================= */
+  #hud {
+    position: absolute; inset: 0; z-index: 10; pointer-events: none;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: max(10px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom));
+  }
+  #hud.hidden { display: none; }
+  .hud-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+
+  .score-strip {
+    pointer-events: auto;
+    background: var(--cream); color: var(--ink);
+    border: 3px solid var(--ink); border-radius: 16px;
+    padding: 7px 11px; min-width: 210px;
+    box-shadow: 0 5px 0 var(--ink);
+  }
+  .score-meta {
+    display: flex; justify-content: space-between; align-items: center;
+    background: var(--navy); color: var(--gold);
+    font-family: var(--font-display); font-size: 9px; letter-spacing: 0.8px;
+    padding: 3px 8px; border-radius: 8px; margin-bottom: 6px;
+    border: 2px solid var(--ink);
+  }
+  .s-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; }
+  .s-left { display: flex; align-items: center; gap: 6px; }
+  .hud-avatar {
+    width: 28px; height: 28px; border-radius: 50%; border: 2.5px solid var(--ink);
+    background: var(--cyan); flex-shrink: 0;
+  }
+  .s-name { font-size: 13px; font-weight: 800; color: var(--ink); line-height: 1.1; }
+  .s-nat { font-size: 9px; color: var(--muted); font-weight: 800; }
+  .srv-pip { width: 8px; height: 8px; border-radius: 50%; background: var(--orange); border: 2px solid var(--ink); opacity: 0; }
+  .srv-pip.on { opacity: 1; }
+  .s-nums { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+  .s-set {
+    font-size: 11px; font-weight: 800; background: var(--cream-dim); color: var(--ink);
+    border: 2px solid var(--ink); border-radius: 6px; padding: 1px 5px;
+  }
+  .s-pts {
+    font-family: var(--font-display); font-size: 19px; color: var(--navy);
+    min-width: 28px; text-align: right;
+  }
+
+  .mom-line {
+    margin-top: 6px; height: 8px; border-radius: 99px;
+    background: var(--cream-dim); border: 2px solid var(--ink); overflow: hidden;
+  }
+  .mom-line-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--violet), var(--orange), var(--lime)); transition: width 0.15s; }
+
+  .hud-right { pointer-events: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 7px; }
+  .telemetry-chip {
+    background: var(--navy); color: var(--cream);
+    border: 3px solid var(--ink); border-radius: 99px; padding: 5px 13px;
+    font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+    display: flex; gap: 7px; align-items: center; box-shadow: 0 4px 0 var(--ink);
+  }
+  .telemetry-chip strong { color: var(--lime); font-family: var(--font-display); font-size: 13px; }
+  .hud-pill-row { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
+  .glass-mini {
+    background: var(--cream); color: var(--ink);
+    border: 2.5px solid var(--ink); border-radius: 10px;
+    font-family: var(--font-ui); font-size: 11px; font-weight: 800;
+    padding: 5px 9px; cursor: pointer; box-shadow: 0 3px 0 var(--ink);
+    transition: transform 0.08s, box-shadow 0.08s;
+  }
+  .glass-mini:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+  .glass-mini.active { background: var(--gold); color: var(--ink); }
+
+  /* Comic-Pop Center Callouts */
+  #callout-wrap {
+    position: absolute; top: 18%; left: 50%; transform: translateX(-50%);
+    z-index: 12; pointer-events: none; text-align: center; width: 90%;
+    display: flex; flex-direction: column; align-items: center; gap: 5px;
+  }
+  .callout-main {
+    font-family: var(--font-display); font-size: 24px; letter-spacing: 1.5px;
+    color: var(--ink); background: var(--gold);
+    border: 3.5px solid var(--ink); border-radius: 16px; padding: 6px 22px;
+    box-shadow: 0 6px 0 var(--ink);
+    opacity: 0; transform: scale(0.85) rotate(-2deg); transition: all 0.18s;
+  }
+  .callout-main.show { opacity: 1; transform: scale(1) rotate(-2deg); }
+  .callout-sub {
+    font-size: 12px; font-weight: 800; color: var(--cream); background: var(--navy);
+    border: 2.5px solid var(--ink); padding: 3px 14px; border-radius: 99px;
+    box-shadow: 0 3px 0 var(--ink); opacity: 0; transition: opacity 0.18s;
+  }
+  .callout-sub.show { opacity: 1; }
+
+  #challenge-prompt {
+    position: absolute; top: 30%; left: 50%; transform: translateX(-50%);
+    z-index: 15; display: none; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center;
+    background: var(--cream); color: var(--ink);
+    border: 3px solid var(--ink); padding: 8px 14px; border-radius: 16px;
+    box-shadow: 0 5px 0 var(--ink);
+  }
+  #challenge-prompt.show { display: flex; }
+
+  /* =========================================================
+     90s HANDHELD / ARCADE TACTILE MOBILE TOUCH CONTROLS
+     ========================================================= */
+  #mobile-controls {
+    position: absolute; inset: 0; z-index: 13; pointer-events: none;
+    display: flex; justify-content: space-between; align-items: flex-end;
+    padding: 0 14px max(16px, env(safe-area-inset-bottom));
+  }
+  #mobile-controls.hidden { display: none; }
+
+  /* Retro Arcade Stick */
+  #joy-zone {
+    pointer-events: auto; position: relative;
+    width: 168px; height: 168px; border-radius: 50%;
+    background: rgba(20, 29, 56, 0.56);
+    border: 3.5px solid var(--ink);
+    box-shadow: 0 6px 0 rgba(20,23,36,0.85), inset 0 4px 10px rgba(0,0,0,0.35);
+    display: flex; align-items: center; justify-content: center;
+    touch-action: none;
+  }
+  #joy-ring {
+    width: 112px; height: 112px; border-radius: 50%;
+    border: 2.5px dashed rgba(210, 255, 46, 0.55); pointer-events: none;
+  }
+  #joy-knob {
+    position: absolute; width: 64px; height: 64px; border-radius: 50%;
+    background: radial-gradient(circle at 32% 28%, #fff6b8, var(--gold) 58%, #e09f1f 100%);
+    border: 3px solid var(--ink);
+    box-shadow: 0 5px 0 var(--ink), inset 0 3px 0 rgba(255,255,255,0.65);
+    pointer-events: none; transform: translate(0px, 0px);
+  }
+
+  .right-cluster {
+    pointer-events: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
+  }
+  .phase-tag {
+    font-size: 11px; font-weight: 800; letter-spacing: 0.6px; color: var(--ink);
+    background: var(--lime); border: 2.5px solid var(--ink);
+    padding: 3px 12px; border-radius: 99px; box-shadow: 0 3px 0 var(--ink);
+  }
+  .sub-pills { display: flex; gap: 8px; }
+  .sleek-pill {
+    height: 44px; padding: 0 15px; border-radius: 14px;
+    background: var(--cream); border: 3px solid var(--ink); color: var(--ink);
+    font-family: var(--font-ui); font-size: 12px; font-weight: 800; cursor: pointer;
+    box-shadow: 0 4px 0 var(--ink); touch-action: none;
+    transition: transform 0.08s, box-shadow 0.08s;
+  }
+  .sleek-pill.mod.active {
+    background: var(--violet); color: #fff;
+    box-shadow: 0 2px 0 var(--ink), 0 0 18px rgba(168,107,255,0.65);
+    transform: translateY(2px);
+  }
+  .sleek-pill:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+
+  /* Chunky Glossy 90s Arcade Action Buttons (Serve UI vs Rally UI) */
+  .pad-grid {
+    display: grid; grid-template-columns: repeat(2, 90px); grid-template-rows: repeat(2, 84px); gap: 11px;
+  }
+  .pad-grid.hidden { display: none; }
+
+  .orb-btn {
+    position: relative; border-radius: 22px;
+    background: linear-gradient(180deg, #52d5ff 0%, #249ee0 100%);
+    border: 3px solid var(--ink);
+    color: var(--ink); font-family: var(--font-ui); font-size: 15px; font-weight: 800;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    cursor: pointer; touch-action: none;
+    box-shadow: 0 6px 0 var(--ink), inset 0 4px 0 rgba(255,255,255,0.45);
+    transition: transform 0.07s, box-shadow 0.07s, filter 0.1s;
+  }
+  .orb-btn small { font-size: 10px; font-weight: 700; color: rgba(20,23,36,0.78); }
+  .orb-btn.accent-smash {
+    background: linear-gradient(180deg, #ff7e52 0%, #ff4757 100%); color: #fff;
+    text-shadow: 0 1.5px 0 var(--ink);
+  }
+  .orb-btn.accent-smash small { color: rgba(255,255,255,0.9); }
+  .orb-btn.accent-bh { background: linear-gradient(180deg, #5ef2b8 0%, #22c58b 100%); }
+  .orb-btn.accent-fh { background: linear-gradient(180deg, #ffe26a 0%, #ffb703 100%); }
+  .orb-btn.holding {
+    transform: translateY(4px); box-shadow: 0 2px 0 var(--ink);
+    background: linear-gradient(180deg, #e7ff6e 0%, #b7f516 100%); color: var(--ink);
+  }
+  .orb-btn.holding.mod {
+    background: linear-gradient(180deg, #c79bff 0%, #8f47ff 100%); color: #fff;
+  }
+
+  /* =========================================================
+     90s RETRO ARCADE FLOATING HOME MENU & LADDER
+     ========================================================= */
+  #menu-layer {
+    position: absolute; inset: 0; z-index: 25;
+    display: flex; align-items: stretch; justify-content: flex-start;
+    pointer-events: none;
+  }
+  #menu-layer.hidden { display: none; }
+
+  .home-rail {
+    pointer-events: auto;
+    width: min(375px, 92vw); height: 100%;
+    background: linear-gradient(100deg, rgba(21,31,61,0.94) 0%, rgba(21,31,61,0.84) 84%, rgba(21,31,61,0.0) 100%);
+    padding: max(22px, env(safe-area-inset-top)) 22px max(20px, env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; justify-content: space-between;
+    overflow-y: auto;
+  }
+  .home-rail.hidden { display: none; }
+
+  .logo-block { margin-bottom: 16px; }
+  .logo-word {
+    font-family: var(--font-display); font-size: 27px; letter-spacing: 1.5px;
+    color: var(--lime); line-height: 1.05;
+    display: flex; align-items: center; gap: 3px;
+    font-weight: 900;
+    text-shadow: -2px -2px 0 var(--ink), 2px -2px 0 var(--ink), -2px 2px 0 var(--ink), 2px 2px 0 var(--ink), 0 5px 0 var(--ink);
+    transform: rotate(-1.5deg);
+  }
+  .logo-dot {
+    display: inline-block; width: 15px; height: 15px; border-radius: 50%;
+    background: var(--orange); border: 2.5px solid var(--ink);
+    box-shadow: 0 2px 0 var(--ink); margin: 0 1px;
+  }
+  .logo-sub {
+    display: inline-block; margin-top: 8px;
+    background: var(--orange); color: #fff; font-size: 11px; font-weight: 800;
+    letter-spacing: 0.8px; padding: 3px 10px; border-radius: 8px;
+    border: 2px solid var(--ink); box-shadow: 0 3px 0 var(--ink);
+  }
+
+  .player-pill-card {
+    display: flex; align-items: center; gap: 11px;
+    background: var(--cream); color: var(--ink);
+    border: 3px solid var(--ink); border-radius: 16px;
+    padding: 9px 12px; margin-bottom: 14px; cursor: pointer;
+    box-shadow: 0 5px 0 var(--ink);
+    transition: transform 0.08s, box-shadow 0.08s;
+  }
+  .player-pill-card:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--ink); }
+  .card-avatar-lg {
+    width: 46px; height: 46px; border-radius: 50%; border: 3px solid var(--ink);
+    background: var(--cyan); flex-shrink: 0;
+  }
+  .p-card-name { font-size: 16px; font-weight: 800; color: var(--ink); }
+  .p-card-meta { font-size: 11px; color: var(--muted); font-weight: 700; margin-top: 2px; }
+
+  .menu-nav { display: flex; flex-direction: column; gap: 9px; }
+  .nav-item {
+    width: 100%; text-align: left;
+    background: var(--cream); color: var(--ink);
+    border: 3px solid var(--ink); border-radius: 15px;
+    padding: 11px 14px; cursor: pointer;
+    display: flex; align-items: center; justify-content: space-between;
+    box-shadow: 0 5px 0 var(--ink);
+    transition: transform 0.08s, box-shadow 0.08s;
+  }
+  .nav-item:hover { filter: brightness(1.03); }
+  .nav-item:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--ink); }
+  .nav-item.primary { background: var(--lime); color: var(--ink); }
+  .nav-item.arcade-play {
+    background: linear-gradient(180deg, #ffe26a 0%, #ffc424 100%);
+    color: var(--ink);
+  }
+  .nav-item .ni-title { font-size: 15px; font-weight: 800; letter-spacing: 0.3px; }
+  .nav-item .ni-sub { font-size: 11px; color: rgba(20,23,36,0.74); font-weight: 700; margin-top: 2px; }
+  .nav-arrow {
+    font-family: var(--font-display); font-size: 15px; color: var(--ink);
+    background: rgba(20,23,36,0.1); width: 26px; height: 26px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  /* Retro Arcade Sub-Panels */
+  .sub-panel {
+    pointer-events: auto;
+    width: min(560px, 94vw); max-height: 88vh; margin: auto;
+    background: var(--cream); color: var(--ink);
+    border: 4px solid var(--ink); border-radius: 22px;
+    padding: 16px 18px; overflow-y: auto;
+    box-shadow: 0 10px 0 var(--ink), 0 24px 50px rgba(0,0,0,0.55);
+    display: none;
+  }
+  .sub-panel.open { display: block; }
+  .sub-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding-bottom: 12px; margin-bottom: 14px; border-bottom: 3px dashed rgba(20,23,36,0.18);
+  }
+  .back-btn {
+    background: var(--navy); color: var(--cream); border: 2.5px solid var(--ink);
+    border-radius: 12px; padding: 6px 13px; font-family: var(--font-ui);
+    font-size: 12px; font-weight: 800; cursor: pointer; box-shadow: 0 3px 0 var(--ink);
+  }
+  .back-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+  .sub-title { font-size: 17px; font-weight: 800; color: var(--ink); }
+
+  /* Featured Next Challenger Arcade Card */
+  .next-challenger-card {
+    background: linear-gradient(135deg, #1b2848 0%, #273b6e 100%);
+    color: var(--cream); border: 3.5px solid var(--ink); border-radius: 18px;
+    padding: 14px 16px; margin-bottom: 14px;
+    box-shadow: 0 6px 0 var(--ink);
+  }
+  .nc-badge {
+    display: inline-block; background: var(--orange); color: #fff;
+    font-family: var(--font-display); font-size: 10px; letter-spacing: 0.8px;
+    padding: 3px 9px; border-radius: 8px; border: 2px solid var(--ink);
+    margin-bottom: 10px;
+  }
+  .nc-body { display: flex; align-items: center; gap: 13px; }
+  .nc-av {
+    width: 66px; height: 66px; border-radius: 50%; border: 3px solid var(--ink);
+    background: var(--gold); flex-shrink: 0;
+  }
+  .nc-name { font-size: 20px; font-weight: 800; color: #fff; line-height: 1.15; }
+  .nc-sub { font-size: 12px; color: #cbd5e1; font-weight: 600; margin-top: 3px; }
+  .nc-stars { font-size: 13px; color: var(--gold); margin-top: 4px; letter-spacing: 2px; }
+  .ladder-bar {
+    height: 12px; background: var(--cream-dim); border: 2.5px solid var(--ink);
+    border-radius: 99px; overflow: hidden; margin-bottom: 12px;
+  }
+  .ladder-bar-fill {
+    height: 100%; background: repeating-linear-gradient(45deg, var(--lime), var(--lime) 10px, #a8e61e 10px, #a8e61e 20px);
+    transition: width 0.25s;
+  }
+
+  /* =========================================================
+     CHARACTER CUSTOMIZER SHEET (TOP LIVE 3D PREVIEW + BOTTOM CONTROLS)
+     ========================================================= */
+  #editor-overlay {
+    position: absolute; inset: 0; z-index: 28; pointer-events: none;
+    display: none; flex-direction: column; justify-content: space-between;
+  }
+  #editor-overlay.open { display: flex; }
+
+  .editor-top-bar {
+    pointer-events: auto;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: max(14px, env(safe-area-inset-top)) 16px 8px;
+  }
+  .editor-preview-touch {
+    pointer-events: auto; flex: 1; cursor: grab;
+    display: flex; align-items: flex-end; justify-content: center; padding-bottom: 10px;
+  }
+  .editor-preview-touch:active { cursor: grabbing; }
+  .drag-hint {
+    font-size: 11px; font-weight: 800; color: var(--ink); background: var(--gold);
+    border: 2.5px solid var(--ink); padding: 4px 14px; border-radius: 99px;
+    box-shadow: 0 3px 0 var(--ink);
+  }
+
+  .editor-sheet {
+    pointer-events: auto;
+    width: min(640px, 100%); max-height: 46vh; margin: 0 auto;
+    background: var(--cream); color: var(--ink);
+    border-top: 4px solid var(--ink); border-left: 4px solid var(--ink); border-right: 4px solid var(--ink);
+    border-radius: 24px 24px 0 0;
+    padding: 14px 16px max(16px, env(safe-area-inset-bottom));
+    overflow-y: auto; box-shadow: 0 -8px 30px rgba(0,0,0,0.45);
+  }
+  .ed-tabs { display: flex; gap: 7px; margin-bottom: 12px; overflow-x: auto; padding-bottom: 3px; }
+  .ed-tab {
+    background: var(--cream-dim); border: 2.5px solid var(--ink); color: var(--ink);
+    padding: 6px 14px; border-radius: 12px; font-family: var(--font-ui);
+    font-size: 12px; font-weight: 800; cursor: pointer; white-space: nowrap;
+    box-shadow: 0 3px 0 var(--ink);
+  }
+  .ed-tab.active { background: var(--lime); transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+  .ed-pane { display: none; }
+  .ed-pane.active { display: flex; flex-direction: column; gap: 10px; }
+
+  .ed-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 700; }
+  .ed-row label { color: var(--muted); font-size: 12px; font-weight: 800; }
+  .ed-input, .ed-select {
+    background: #fff; color: var(--ink); border: 2.5px solid var(--ink);
+    border-radius: 11px; padding: 7px 10px; font-family: var(--font-ui);
+    font-size: 13px; font-weight: 700; min-width: 155px;
+    box-shadow: inset 0 2px 0 rgba(0,0,0,0.08);
+  }
+  .ed-select option { background: #fff; color: var(--ink); }
+  .swatch-list { display: flex; gap: 8px; flex-wrap: wrap; }
+  .sw-dot {
+    width: 30px; height: 30px; border-radius: 50%; border: 2.5px solid var(--ink); cursor: pointer;
+    box-shadow: 0 3px 0 var(--ink); transition: transform 0.1s;
+  }
+  .sw-dot.active { transform: scale(1.16); outline: 3px solid var(--orange); outline-offset: 2px; }
+
+  /* Lists & Cards inside Sub-Panels */
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+  .dark-card {
+    background: #fff; color: var(--ink); border: 3px solid var(--ink);
+    border-radius: 15px; padding: 11px 12px; display: flex; flex-direction: column; gap: 8px;
+    box-shadow: 0 4px 0 var(--ink);
+  }
+  .dark-card.locked {
+    background: var(--cream-dim); opacity: 0.78; border-style: dashed;
+    box-shadow: none;
+  }
+  .rival-row-head { display: flex; align-items: center; gap: 9px; }
+  .rival-av { width: 40px; height: 40px; border-radius: 50%; border: 2.5px solid var(--ink); background: var(--cyan); flex-shrink: 0; }
+  .rk-pill {
+    margin-left: auto; font-size: 11px; font-weight: 800; color: var(--ink);
+    background: var(--gold); border: 2px solid var(--ink);
+    padding: 2px 8px; border-radius: 99px;
+  }
+  .btn-lime {
+    background: var(--lime); color: var(--ink); border: 3px solid var(--ink); border-radius: 12px;
+    padding: 9px 14px; font-family: var(--font-ui); font-size: 13px; font-weight: 800; cursor: pointer;
+    box-shadow: 0 4px 0 var(--ink); transition: transform 0.08s, box-shadow 0.08s;
+  }
+  .btn-lime:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+  .btn-orange {
+    background: var(--orange); color: #fff; border: 3px solid var(--ink); border-radius: 12px;
+    padding: 10px 16px; font-family: var(--font-ui); font-size: 14px; font-weight: 800; cursor: pointer;
+    box-shadow: 0 4px 0 var(--ink); text-shadow: 0 1.5px 0 var(--ink);
+    transition: transform 0.08s, box-shadow 0.08s;
+  }
+  .btn-orange:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+  .btn-ghost {
+    background: var(--cream-dim); color: var(--ink); border: 2.5px solid var(--ink);
+    border-radius: 12px; padding: 8px 13px; font-family: var(--font-ui); font-size: 12px; font-weight: 800; cursor: pointer;
+    box-shadow: 0 3px 0 var(--ink);
+  }
+  .btn-ghost:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+
+  .opts-strip {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px;
+    font-size: 12px; font-weight: 800; color: var(--muted);
+  }
+  .opts-strip select {
+    background: #fff; color: var(--ink); border: 2.5px solid var(--ink);
+    border-radius: 9px; padding: 4px 8px; font-family: var(--font-ui); font-size: 12px; font-weight: 800;
+  }
+
+  .rank-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 12px; background: #fff; border: 2.5px solid var(--ink); border-radius: 12px; overflow: hidden; }
+  .rank-table th, .rank-table td { text-align: left; padding: 7px 8px; border-bottom: 2px solid rgba(20,23,36,0.12); font-weight: 700; }
+  .rank-table th { background: var(--navy); color: var(--gold); font-weight: 800; }
+  .rank-table tr.me { background: rgba(210,255,46,0.38); font-weight: 800; }
+
+  /* Spectate Bar */
+  #spectate-bar {
+    position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+    z-index: 16; display: none; flex-direction: column; align-items: center; gap: 7px; width: min(580px, 94vw);
+  }
+  #spectate-bar.show { display: flex; }
+  .spec-box {
+    width: 100%; background: var(--cream); color: var(--ink);
+    border: 3px solid var(--ink); border-radius: 14px; padding: 8px 13px;
+    font-size: 12px; font-weight: 800; display: flex; justify-content: space-between; align-items: center;
+    box-shadow: 0 4px 0 var(--ink);
+  }
+
+  /* Hawk-Eye & Report Modals */
+  .modal-center {
+    position: absolute; inset: 0; z-index: 35;
+    background: rgba(14, 20, 42, 0.76);
+    display: none; align-items: center; justify-content: center; padding: 12px;
+  }
+  .modal-center.open { display: flex; }
+  .modal-box {
+    width: min(460px, 94vw); background: var(--cream); color: var(--ink);
+    border: 4px solid var(--ink); border-radius: 22px; padding: 18px 20px; text-align: center;
+    box-shadow: 0 10px 0 var(--ink);
+  }
+  #hawkeye-canvas { width: 100%; height: 200px; border-radius: 12px; border: 3px solid var(--ink); background: #124d3b; margin: 10px 0; display: block; }
+
+  #toast {
+    position: absolute; top: 68px; left: 50%; transform: translateX(-50%);
+    z-index: 50; background: var(--gold); border: 3px solid var(--ink);
+    color: var(--ink); padding: 7px 16px; border-radius: 99px; font-size: 12px; font-weight: 800;
+    box-shadow: 0 4px 0 var(--ink);
+    opacity: 0; pointer-events: none; transition: opacity 0.2s; white-space: nowrap;
+  }
+  #toast.show { opacity: 1; }
+
+  /* Mobile Portrait First Ergonomics (360px - 640px) */
+  @media (max-width: 640px) {
+    .home-rail { width: 100%; background: linear-gradient(180deg, rgba(21,31,61,0.92) 0%, rgba(21,31,61,0.78) 65%, rgba(21,31,61,0.38) 100%); padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
+    .logo-word { font-size: 24px; }
+    .score-strip { min-width: 176px; padding: 6px 9px; }
+    .s-pts { font-size: 16px; }
+    #joy-zone { width: 142px; height: 142px; }
+    #joy-ring { width: 96px; height: 96px; }
+    #joy-knob { width: 54px; height: 54px; }
+    .pad-grid { grid-template-columns: repeat(2, 80px); grid-template-rows: repeat(2, 74px); gap: 8px; }
+    .orb-btn { font-size: 14px; border-radius: 18px; }
+    .sleek-pill { height: 38px; padding: 0 11px; font-size: 11px; }
+    .editor-sheet { max-height: 49vh; -webkit-overflow-scrolling: touch; }
+    .ed-input, .ed-select { min-width: 136px; font-size: 12px; }
+    .sub-panel { -webkit-overflow-scrolling: touch; padding: 14px; }
+  }
+</style>
+</head>
+<body>
+<div id="game-wrap">
+  <div id="webgl-container"></div>
+  <div class="vignette"></div>
+  <div id="toast"></div>
+
+  <!-- Minimal In-Match HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="score-strip">
+        <div class="score-meta">
+          <span id="hud-mode-label">MATCH</span>
+          <span id="hud-court-label">ALL ENGLAND</span>
+        </div>
+        <div class="s-row">
+          <div class="s-left">
+            <span id="p1-srv" class="srv-pip on"></span>
+            <canvas id="hud-av-p1" class="hud-avatar" width="48" height="48"></canvas>
+            <div>
+              <div class="s-name" id="p1-name-hud">Player</div>
+              <div class="s-nat" id="p1-nat">CHN</div>
+            </div>
+          </div>
+          <div class="s-nums">
+            <span id="p1-games" class="s-set">0</span>
+            <span id="p1-pts" class="s-pts">00</span>
+          </div>
+        </div>
+        <div class="s-row">
+          <div class="s-left">
+            <span id="p2-srv" class="srv-pip"></span>
+            <canvas id="hud-av-p2" class="hud-avatar" width="48" height="48"></canvas>
+            <div>
+              <div class="s-name" id="p2-name-hud">安东森</div>
+              <div class="s-nat" id="p2-nat">DEN</div>
+            </div>
+          </div>
+          <div class="s-nums">
+            <span id="p2-games" class="s-set">0</span>
+            <span id="p2-pts" class="s-pts">00</span>
+          </div>
+        </div>
+        <div class="mom-line"><div id="p1-mom-fill" class="mom-line-fill"></div></div>
+      </div>
+
+      <div class="hud-right">
+        <div class="telemetry-chip">
+          <strong id="hud-speed">0</strong><span>km/h</span>
+          <span style="opacity:0.35">|</span>
+          <strong id="hud-rally">0</strong><span>拍</span>
+          <span id="practice-extra" style="display:none;color:var(--mint);font-weight:700;">· <span id="hud-targets">0/0</span></span>
+        </div>
+        <div class="hud-pill-row">
+          <button id="btn-menu" class="glass-mini">菜单</button>
+          <button id="btn-cam" class="glass-mini">视角</button>
+          <button id="btn-slow" class="glass-mini">慢镜</button>
+          <button id="btn-replay" class="glass-mini">回放</button>
+          <button id="btn-mute" class="glass-mini">声:开</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Callouts -->
+  <div id="callout-wrap">
+    <div id="callout-main" class="callout-main">READY</div>
+    <div id="callout-sub" class="callout-sub"></div>
+  </div>
+
+  <!-- Hawk-Eye / Spectate Prompt -->
+  <div id="challenge-prompt">
+    <span id="challenge-prompt-text" style="font-size:12px;font-weight:700;color:var(--lime);">压线争议</span>
+    <button id="btn-challenge-yes" class="btn-lime" style="padding:5px 12px;font-size:12px;">鹰眼挑战</button>
+    <button id="btn-challenge-alt" class="btn-ghost" style="padding:5px 12px;font-size:12px;display:none;">判界外</button>
+  </div>
+
+  <!-- Sleek Translucent Mobile Controls: Separate SERVE vs RALLY -->
+  <div id="mobile-controls" class="hidden">
+    <div id="joy-zone">
+      <div id="joy-ring"></div>
+      <div id="joy-knob"></div>
+    </div>
+
+    <div class="right-cluster">
+      <div class="phase-tag" id="control-phase-badge">发球 · 滑屏控落点</div>
+
+      <!-- SERVE INTERFACE -->
+      <div id="serve-pad" class="pad-grid">
+        <button class="orb-btn accent-bh" data-serve="bh_short">反手小球<small>贴网低平</small></button>
+        <button class="orb-btn accent-bh" data-serve="bh_flick">反手大球<small>偷袭后场</small></button>
+        <button class="orb-btn accent-fh" data-serve="fh_short">正手小球<small>轻搓前线</small></button>
+        <button class="orb-btn accent-fh" data-serve="fh_high">正手大球<small>高远底线</small></button>
+      </div>
+
+      <!-- RALLY INTERFACE -->
+      <div id="rally-sub" class="sub-pills" style="display:none;">
+        <button id="m-shift" class="sleek-pill mod">气势变招</button>
+        <button id="m-lunge" class="sleek-pill">弓步 / 鱼跃</button>
+      </div>
+      <div id="rally-pad" class="pad-grid hidden">
+        <button class="orb-btn" data-shot="clear">高远<small>滑屏瞄准</small></button>
+        <button class="orb-btn accent-smash" data-shot="smash">杀球<small>重扣平抽</small></button>
+        <button class="orb-btn" data-shot="drop">吊球<small>劈吊网前</small></button>
+        <button class="orb-btn" data-shot="net">搓 / 挑<small>贴网高挑</small></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Spectate Bar -->
+  <div id="spectate-bar">
+    <div class="spec-box">
+      <span id="spectate-ticker">中央球场对决中</span>
+      <span id="spectate-mood" style="color:var(--lime);font-weight:700;">热度 60%</span>
+    </div>
+    <div class="hud-pill-row">
+      <button class="glass-mini" id="spec-clap">鼓掌</button>
+      <button class="glass-mini" id="spec-c1">近端加油</button>
+      <button class="glass-mini" id="spec-c2">远端加油</button>
+      <button class="glass-mini" id="spec-cam">切镜头</button>
+      <button class="glass-mini" id="spec-exit">返回</button>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MAIN MENU OVERLAY (SOLO SQUASH STYLE FLOATING HOME RAIL)
+       ========================================================= -->
+  <div id="menu-layer">
+    <!-- Home Rail -->
+    <div id="home-rail" class="home-rail">
+      <div>
+        <div class="logo-block">
+          <div class="logo-word">NI<span class="logo-dot"></span>BADMINTON</div>
+          <div class="logo-sub">90s ARCADE · 羽球闯关巡回赛</div>
+        </div>
+
+        <div class="player-pill-card" id="open-player-card">
+          <canvas id="home-avatar" class="card-avatar-lg" width="88" height="88"></canvas>
+          <div>
+            <div class="p-card-name" id="home-p-name">Player</div>
+            <div class="p-card-meta" id="home-p-meta">🇨🇳 男单 · 蓝羽 1200</div>
+          </div>
+          <span class="nav-arrow" style="margin-left:auto;">✎</span>
+        </div>
+
+        <div class="menu-nav">
+          <button class="nav-item primary" id="nav-resume" style="display:none;">
+            <div><div class="ni-title">继续当前比赛</div></div>
+            <span class="nav-arrow">›</span>
+          </button>
+          <button class="nav-item arcade-play" id="nav-computer">
+            <div><div class="ni-title">闯关对战电脑</div><div class="ni-sub" id="home-next-stage">第 1 关 · 新手陪练 Beginner</div></div>
+            <span class="nav-arrow">›</span>
+          </button>
+          <button class="nav-item" id="nav-online">
+            <div><div class="ni-title">在线对战</div><div class="ni-sub">随机排位 · 好友房间 · 观战</div></div>
+            <span class="nav-arrow">›</span>
+          </button>
+          <button class="nav-item" id="nav-practice">
+            <div><div class="ni-title">单人练习</div><div class="ni-sub">发球机 · 专项特训</div></div>
+            <span class="nav-arrow">›</span>
+          </button>
+          <button class="nav-item" id="nav-player">
+            <div><div class="ni-title">我的球员</div><div class="ni-sub">脸型 · 发型 · 战袍 · 国籍</div></div>
+            <span class="nav-arrow">›</span>
+          </button>
+          <button class="nav-item" id="nav-settings">
+            <div><div class="ni-title">设置</div><div class="ni-sub">球馆 · 挥拍手感 · 音效</div></div>
+            <span class="nav-arrow">›</span>
+          </button>
+        </div>
+      </div>
+      <div style="font-size:11px;color:var(--muted);opacity:0.65;">左摇杆跑位 · 右侧发球/击球按住滑屏瞄准</div>
+    </div>
+
+    <!-- SUB-PANEL: PLAY COMPUTER -->
+    <div id="panel-computer" class="sub-panel">
+      <div class="sub-head">
+        <button class="back-btn" data-back>‹ 返回</button>
+        <div class="sub-title" id="comp-title">对战电脑 · 世界男单前十</div>
+        <span style="font-size:12px;color:var(--lime);font-weight:700;" id="rivals-beaten-count">0/10</span>
+      </div>
+      <div class="opts-strip">
+        <label>分数 <select id="opt-points"><option value="11" selected>11分</option><option value="21">21分</option></select></label>
+        <label>局数 <select id="opt-games"><option value="1" selected>1局</option><option value="3">3局2胜</option></select></label>
+        <button class="btn-ghost" id="btn-quick-ai" style="margin-left:auto;padding:5px 11px;font-size:12px;">快速开打当前关</button>
+      </div>
+      <div class="ladder-bar"><div id="ladder-bar-fill" class="ladder-bar-fill" style="width:0%"></div></div>
+      <div id="next-challenger-slot"></div>
+      <div id="rivals-grid" class="grid-2"></div>
+    </div>
+
+    <!-- SUB-PANEL: PLAY ONLINE -->
+    <div id="panel-online" class="sub-panel">
+      <div class="sub-head">
+        <button class="back-btn" data-back>‹ 返回</button>
+        <div class="sub-title">在线对战</div>
+        <span class="rk-pill" id="ranked-elo-badge">ELO 1200</span>
+      </div>
+      <div class="grid-2">
+        <div class="dark-card">
+          <div style="font-size:15px;font-weight:700;">随机匹配排位</div>
+          <div style="font-size:11px;color:var(--muted);">11分三局两胜 · 实时积分升降</div>
+          <button id="btn-start-ranked" class="btn-lime">开始匹配</button>
+        </div>
+        <div class="dark-card">
+          <div style="font-size:15px;font-weight:700;">和朋友玩 · 房间码</div>
+          <div style="display:flex;gap:6px;">
+            <input id="room-code-input" class="ed-input" maxlength="6" placeholder="6位房间码" style="min-width:0;flex:1;text-transform:uppercase;">
+            <button id="btn-gen-code" class="btn-ghost" style="padding:6px 10px;">生成</button>
+            <button id="btn-join-code" class="btn-lime" style="padding:6px 10px;">加入</button>
+          </div>
+        </div>
+        <div class="dark-card" style="grid-column:1 / -1;">
+          <div style="font-size:15px;font-weight:700;">看台观战席</div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <select id="spec-p1" class="ed-select" style="min-width:0;flex:1;"></select>
+            <span style="font-size:11px;color:var(--muted);">VS</span>
+            <select id="spec-p2" class="ed-select" style="min-width:0;flex:1;"></select>
+            <button id="btn-start-spectate" class="btn-lime" style="padding:7px 14px;">观战</button>
+          </div>
+        </div>
+      </div>
+      <table class="rank-table">
+        <thead><tr><th>#</th><th>球员</th><th>段位</th><th>胜/负</th><th>积分</th></tr></thead>
+        <tbody id="leaderboard-body"></tbody>
+      </table>
+    </div>
+
+    <!-- SUB-PANEL: PRACTICE & DRILLS -->
+    <div id="panel-practice" class="sub-panel">
+      <div class="sub-head">
+        <button class="back-btn" data-back>‹ 返回</button>
+        <div class="sub-title">单人练习与特训</div>
+        <span></span>
+      </div>
+      <div class="grid-2" style="margin-bottom:12px;">
+        <div class="dark-card"><div style="font-weight:700;">稳定对拉</div><button class="btn-lime" data-practice="steady">开始</button></div>
+        <div class="dark-card"><div style="font-weight:700;">四角拉吊</div><button class="btn-lime" data-practice="corners">开始</button></div>
+        <div class="dark-card"><div style="font-weight:700;">网前搓放</div><button class="btn-lime" data-practice="net">开始</button></div>
+        <div class="dark-card"><div style="font-weight:700;">连续重杀</div><button class="btn-lime" data-practice="smash">开始</button></div>
+      </div>
+      <div id="drills-grid" class="grid-2"></div>
+    </div>
+
+    <!-- SUB-PANEL: SETTINGS -->
+    <div id="panel-settings" class="sub-panel">
+      <div class="sub-head">
+        <button class="back-btn" data-back>‹ 返回</button>
+        <div class="sub-title">设置</div>
+        <span></span>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div class="ed-row"><label>挥拍辅助</label><select id="set-timing" class="ed-select"><option value="assisted">智能辅助</option><option value="manual">手动挥拍</option></select></div>
+        <div class="ed-row"><label>球馆场地</label><select id="set-court" class="ed-select"><option value="0">全英经典馆</option><option value="1">东京夜战馆</option><option value="2">枫木地板馆</option><option value="3">中央玻璃场</option></select></div>
+        <div class="ed-row"><label>音效开关</label><button id="set-mute-btn" class="btn-ghost">音效：开启</button></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       LIVE FULL-BODY 3D CHARACTER EDITOR OVERLAY
+       ========================================================= -->
+  <div id="editor-overlay">
+    <div class="editor-top-bar">
+      <button id="ed-back" class="back-btn">‹ 保存并返回</button>
+      <div style="display:flex;align-items:center;gap:8px;background:var(--cream);color:var(--ink);border:3px solid var(--ink);padding:4px 12px 4px 4px;border-radius:99px;box-shadow:0 4px 0 var(--ink);">
+        <canvas id="ed-avatar" class="hud-avatar" width="64" height="64" style="width:32px;height:32px;border-color:var(--lime);"></canvas>
+        <span id="ed-preview-name" style="font-size:13px;font-weight:700;">Player</span>
+      </div>
+    </div>
+
+    <div id="ed-drag-zone" class="editor-preview-touch">
+      <div class="drag-hint">左右拖动可 360° 旋转查看全身形象</div>
+    </div>
+
+    <div class="editor-sheet">
+      <div class="ed-tabs" id="ed-tabs">
+        <button class="ed-tab active" data-ed="basic">档案</button>
+        <button class="ed-tab" data-ed="face">脸部与肤色</button>
+        <button class="ed-tab" data-ed="hair">发型与配饰</button>
+        <button class="ed-tab" data-ed="kit">球衣与下装</button>
+      </div>
+
+      <div id="ed-basic" class="ed-pane active">
+        <div class="ed-row"><label>球员名称</label><input id="cust-name" class="ed-input" maxlength="12" value="Player"></div>
+        <div class="ed-row"><label>组别性别</label><select id="cust-gender" class="ed-select"><option value="male">男单</option><option value="female">女单</option></select></div>
+        <div class="ed-row"><label>代表地区</label><select id="cust-nat" class="ed-select"></select></div>
+        <div class="ed-row"><label>身高体型</label><select id="cust-body" class="ed-select"><option value="1.00">标准体型</option><option value="1.05">高挑修长</option><option value="0.94">敏捷紧凑</option></select></div>
+        <div class="ed-row"><label>持拍习惯</label><select id="cust-hand" class="ed-select"><option value="right">右手持拍</option><option value="left">左手持拍</option></select></div>
+      </div>
+
+      <div id="ed-face" class="ed-pane">
+        <div class="ed-row"><label>眼型神态</label><select id="cust-eyes" class="ed-select"><option value="sharp">锐利专注</option><option value="calm">沉稳温和</option><option value="bright">明亮大眼</option></select></div>
+        <div class="ed-row"><label>瞳孔颜色</label><select id="cust-eyecolor" class="ed-select"><option value="#231812">深邃黑棕</option><option value="#5a3820">暖棕琥珀</option><option value="#2c5f8a">晴空深蓝</option><option value="#2b6b4c">森林翠绿</option><option value="#475569">冷冽灰蓝</option></select></div>
+        <div class="ed-row"><label>嘴型表情</label><select id="cust-mouth" class="ed-select"><option value="smile">自信微笑</option><option value="focus">冷静抿嘴</option><option value="grin">热血露齿</option></select></div>
+        <div class="ed-row"><label>面部细节</label><select id="cust-facial" class="ed-select"><option value="none">清爽自然</option><option value="stubble">利落胡茬</option><option value="goatee">竞技山羊胡</option><option value="blush">元气腮红</option></select></div>
+        <div style="font-size:12px;color:var(--muted);font-weight:800;">肤色</div>
+        <div id="sw-skin" class="swatch-list"></div>
+      </div>
+
+      <div id="ed-hair" class="ed-pane">
+        <div class="ed-row"><label>头型发型</label><select id="cust-hairstyle" class="ed-select"><option value="short">利落短发</option><option value="parted">侧分碎发</option><option value="buzz">清爽寸头</option><option value="undercut">渐变背头</option><option value="curly">微卷蓬松</option><option value="pony">高马尾</option><option value="bob">齐耳短发</option><option value="bun">运动丸子头</option></select></div>
+        <div class="ed-row"><label>面部配饰</label><select id="cust-acc" class="ed-select"><option value="none">无</option><option value="headband">运动发带</option><option value="glasses">运动眼镜</option><option value="tape">透气鼻贴</option></select></div>
+        <div style="font-size:12px;color:var(--muted);font-weight:800;">发色</div>
+        <div id="sw-hair" class="swatch-list"></div>
+      </div>
+
+      <div id="ed-kit" class="ed-pane">
+        <div class="ed-row"><label>战袍纹样</label><select id="cust-pattern" class="ed-select"><option value="stripe">双条纹</option><option value="bolt">斜肩闪电</option><option value="wave">流线暗纹</option><option value="trim">冠军金边</option><option value="club">极简学院</option></select></div>
+        <div style="font-size:12px;color:var(--muted);font-weight:800;">上衣主色</div>
+        <div id="sw-jersey" class="swatch-list"></div>
+        <div style="font-size:12px;color:var(--muted);font-weight:800;">点缀色</div>
+        <div id="sw-accent" class="swatch-list"></div>
+        <div style="font-size:12px;color:var(--muted);font-weight:800;">短裤 / 短裙颜色</div>
+        <div id="sw-shorts" class="swatch-list"></div>
+        <div style="font-size:12px;color:var(--muted);font-weight:800;">专业羽球鞋配色</div>
+        <div id="sw-shoe" class="swatch-list"></div>
+        <div style="font-size:12px;color:var(--muted);font-weight:800;">碳素球拍拍框色</div>
+        <div id="sw-racket" class="swatch-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hawk-Eye Modal -->
+  <div id="hawkeye-modal" class="modal-center">
+    <div class="modal-box">
+      <div style="font-size:17px;font-weight:800;color:var(--lime);">HAWK-EYE 鹰眼回放</div>
+      <div id="hawkeye-sub" style="font-size:12px;color:var(--muted);margin-top:4px;"></div>
+      <canvas id="hawkeye-canvas" width="440" height="200"></canvas>
+      <div id="hawkeye-verdict" style="font-size:20px;font-weight:900;margin:8px 0;"></div>
+      <button id="btn-hawkeye-close" class="btn-lime">继续</button>
+    </div>
+  </div>
+
+  <!-- Match Report Modal -->
+  <div id="report-modal" class="modal-center">
+    <div class="modal-box">
+      <div id="rep-title" style="font-size:22px;font-weight:900;">比赛结束</div>
+      <div id="rep-score-line" style="font-size:13px;color:var(--lime);margin:6px 0 12px;"></div>
+      <div id="rep-stats-grid" class="grid-2" style="margin-bottom:12px;"></div>
+      <div id="rep-unlock-banner" style="display:none;background:rgba(228,255,71,0.12);border:1px solid rgba(228,255,71,0.35);border-radius:10px;padding:8px;font-size:12px;color:var(--lime);margin-bottom:12px;"></div>
+      <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">
+        <button id="btn-rep-next" class="btn-orange" style="display:none;">挑战下一关 ›</button>
+        <button id="btn-rep-rematch" class="btn-lime">再来一局</button>
+        <button id="btn-rep-menu" class="btn-ghost">返回主菜单</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  /* =========================================================
+     1. DATA: DEC 2026 BWF WORLD TOP 10 MEN'S & WOMEN'S SINGLES
+     ========================================================= */
+  const NATIONS = [
+    { code: 'CHN', flag: '🇨🇳', name: '中国' }, { code: 'JPN', flag: '🇯🇵', name: '日本' },
+    { code: 'DEN', flag: '🇩🇰', name: '丹麦' }, { code: 'KOR', flag: '🇰🇷', name: '韩国' },
+    { code: 'THA', flag: '🇹🇭', name: '泰国' }, { code: 'INA', flag: '🇮🇩', name: '印尼' },
+    { code: 'FRA', flag: '🇫🇷', name: '法国' }, { code: 'TWN', flag: '🇹🇼', name: '台湾' },
+    { code: 'IND', flag: '🇮🇳', name: '印度' }, { code: 'CAN', flag: '🇨🇦', name: '加拿大' },
+    { code: 'MAS', flag: '🇲🇾', name: '马来西亚' }, { code: 'ENG', flag: '🏴󠁧󠁢󠁥󠁮󠁧󠁿', name: '英格兰' }
+  ];
+
+  const MEN_TOP10 = [
+    { id: 'antonsen', rank: 1, name: '安东森', en: 'A. Antonsen', country: 'DEN', gender: 'male', jersey: '#c82333', accent: '#ffffff', shorts: '#181e29', pattern: 'stripe', hair: '#c9a15b', skin: '#f3caa8', height: 1.05, hairStyle: 'parted', eyes: 'sharp', mouth: 'focus', acc: 'none', leftHanded: false, speed: 5.4, reaction: 0.16, accuracy: 0.90, smashFreq: 0.36, deception: 0.34 },
+    { id: 'kunlavut', rank: 2, name: '昆拉武特', en: 'K. Vitidsarn', country: 'THA', gender: 'male', jersey: '#1e40af', accent: '#facc15', shorts: '#0f172a', pattern: 'trim', hair: '#18181b', skin: '#dfb18c', height: 1.00, hairStyle: 'short', eyes: 'calm', mouth: 'smile', acc: 'none', leftHanded: false, speed: 5.3, reaction: 0.15, accuracy: 0.92, smashFreq: 0.24, deception: 0.30 },
+    { id: 'victorlai', rank: 3, name: '赖浩俊', en: 'Victor Lai', country: 'CAN', gender: 'male', jersey: '#b91c1c', accent: '#111827', shorts: '#111827', pattern: 'bolt', hair: '#1a1a1a', skin: '#ecc29f', height: 1.01, hairStyle: 'short', eyes: 'sharp', mouth: 'focus', acc: 'none', leftHanded: false, speed: 5.35, reaction: 0.16, accuracy: 0.89, smashFreq: 0.35, deception: 0.28 },
+    { id: 'lanier', rank: 4, name: '拉尼尔', en: 'Alex Lanier', country: 'FRA', gender: 'male', jersey: '#1d4ed8', accent: '#ef4444', shorts: '#f8fafc', pattern: 'bolt', hair: '#6b4c35', skin: '#f4ccb0', height: 1.04, hairStyle: 'curly', eyes: 'sharp', mouth: 'grin', acc: 'none', leftHanded: false, speed: 5.45, reaction: 0.17, accuracy: 0.86, smashFreq: 0.50, deception: 0.22 },
+    { id: 'cpopov', rank: 5, name: '克·波波夫', en: 'Christo Popov', country: 'FRA', gender: 'male', jersey: '#1e3a8a', accent: '#fbbf24', shorts: '#0f172a', pattern: 'stripe', hair: '#4a3525', skin: '#f2c7a5', height: 1.02, hairStyle: 'parted', eyes: 'sharp', mouth: 'focus', acc: 'none', leftHanded: true, speed: 5.35, reaction: 0.16, accuracy: 0.88, smashFreq: 0.42, deception: 0.34 },
+    { id: 'choutc', rank: 6, name: '周天成', en: 'Chou Tien Chen', country: 'TWN', gender: 'male', jersey: '#0e7490', accent: '#e0f2fe', shorts: '#111827', pattern: 'trim', hair: '#171717', skin: '#eac09e', height: 1.01, hairStyle: 'short', eyes: 'calm', mouth: 'focus', acc: 'none', leftHanded: false, speed: 5.2, reaction: 0.16, accuracy: 0.89, smashFreq: 0.34, deception: 0.28 },
+    { id: 'farhan', rank: 7, name: '法尔汉', en: 'Alwi Farhan', country: 'INA', gender: 'male', jersey: '#dc2626', accent: '#ffffff', shorts: '#18181b', pattern: 'wave', hair: '#151515', skin: '#d8a682', height: 0.99, hairStyle: 'short', eyes: 'bright', mouth: 'grin', acc: 'none', leftHanded: false, speed: 5.45, reaction: 0.16, accuracy: 0.86, smashFreq: 0.46, deception: 0.26 },
+    { id: 'christie', rank: 8, name: '乔纳坦', en: 'J. Christie', country: 'INA', gender: 'male', jersey: '#18181b', accent: '#eab308', shorts: '#111827', pattern: 'wave', hair: '#1f1a17', skin: '#dca984', height: 1.03, hairStyle: 'parted', eyes: 'sharp', mouth: 'focus', acc: 'none', leftHanded: false, speed: 5.32, reaction: 0.16, accuracy: 0.88, smashFreq: 0.44, deception: 0.25 },
+    { id: 'lsen', rank: 9, name: '拉克什亚', en: 'Lakshya Sen', country: 'IND', gender: 'male', jersey: '#1d4ed8', accent: '#f97316', shorts: '#0f172a', pattern: 'bolt', hair: '#141414', skin: '#c9936d', height: 1.00, hairStyle: 'short', eyes: 'sharp', mouth: 'focus', acc: 'none', leftHanded: false, speed: 5.48, reaction: 0.15, accuracy: 0.87, smashFreq: 0.38, deception: 0.28 },
+    { id: 'naraoka', rank: 10, name: '奈良冈功大', en: 'K. Naraoka', country: 'JPN', gender: 'male', jersey: '#be123c', accent: '#fde047', shorts: '#18181b', pattern: 'stripe', hair: '#18181b', skin: '#f0c6a4', height: 0.97, hairStyle: 'curly', eyes: 'calm', mouth: 'focus', acc: 'headband', leftHanded: false, speed: 5.25, reaction: 0.15, accuracy: 0.91, smashFreq: 0.18, deception: 0.32 }
+  ];
+
+  const WOMEN_TOP10 = [
+    { id: 'anseyoung', rank: 1, name: '安洗莹', en: 'An Se Young', country: 'KOR', gender: 'female', jersey: '#f8fafc', accent: '#1d4ed8', shorts: '#1e293b', pattern: 'club', hair: '#1a1a1a', skin: '#f4ccb0', height: 0.96, hairStyle: 'pony', eyes: 'calm', mouth: 'focus', acc: 'none', leftHanded: false, speed: 5.38, reaction: 0.14, accuracy: 0.94, smashFreq: 0.24, deception: 0.32 },
+    { id: 'yamaguchi', rank: 2, name: '山口茜', en: 'A. Yamaguchi', country: 'JPN', gender: 'female', jersey: '#7e22ce', accent: '#f472b6', shorts: '#0f172a', pattern: 'bolt', hair: '#1b1b1b', skin: '#f1c6a6', height: 0.90, hairStyle: 'bob', eyes: 'bright', mouth: 'smile', acc: 'none', leftHanded: false, speed: 5.5, reaction: 0.14, accuracy: 0.90, smashFreq: 0.30, deception: 0.36 },
+    { id: 'wangzhiyi', rank: 3, name: '王祉怡', en: 'Wang Zhi Yi', country: 'CHN', gender: 'female', jersey: '#c81e1e', accent: '#facc15', shorts: '#111827', pattern: 'wave', hair: '#171717', skin: '#f2c8a8', height: 0.97, hairStyle: 'pony', eyes: 'calm', mouth: 'smile', acc: 'none', leftHanded: false, speed: 5.28, reaction: 0.15, accuracy: 0.91, smashFreq: 0.30, deception: 0.28 },
+    { id: 'chenyufei', rank: 4, name: '陈雨菲', en: 'Chen Yu Fei', country: 'CHN', gender: 'female', jersey: '#dc2626', accent: '#ffffff', shorts: '#18181b', pattern: 'stripe', hair: '#18181b', skin: '#f2c9aa', height: 0.96, hairStyle: 'pony', eyes: 'calm', mouth: 'focus', acc: 'none', leftHanded: false, speed: 5.3, reaction: 0.15, accuracy: 0.92, smashFreq: 0.26, deception: 0.32 },
+    { id: 'intanon', rank: 5, name: '因达农', en: 'R. Intanon', country: 'THA', gender: 'female', jersey: '#3730a3', accent: '#38bdf8', shorts: '#0f172a', pattern: 'trim', hair: '#1c1917', skin: '#dfa984', height: 0.95, hairStyle: 'pony', eyes: 'bright', mouth: 'smile', acc: 'none', leftHanded: false, speed: 5.2, reaction: 0.16, accuracy: 0.89, smashFreq: 0.28, deception: 0.46 },
+    { id: 'sindhu', rank: 6, name: '辛杜', en: 'P. V. Sindhu', country: 'IND', gender: 'female', jersey: '#ea580c', accent: '#1d4ed8', shorts: '#111827', pattern: 'bolt', hair: '#141414', skin: '#c68e67', height: 1.03, hairStyle: 'pony', eyes: 'sharp', mouth: 'focus', acc: 'none', leftHanded: false, speed: 5.15, reaction: 0.17, accuracy: 0.87, smashFreq: 0.46, deception: 0.22 },
+    { id: 'chochuwong', rank: 7, name: '李美妙', en: 'P. Chochuwong', country: 'THA', gender: 'female', jersey: '#1e3a8a', accent: '#ffffff', shorts: '#111827', pattern: 'stripe', hair: '#1a1a1a', skin: '#e2b28e', height: 0.96, hairStyle: 'pony', eyes: 'calm', mouth: 'smile', acc: 'none', leftHanded: false, speed: 5.2, reaction: 0.16, accuracy: 0.88, smashFreq: 0.32, deception: 0.28 },
+    { id: 'miyazaki', rank: 8, name: '宫崎友花', en: 'T. Miyazaki', country: 'JPN', gender: 'female', jersey: '#ec4899', accent: '#ffffff', shorts: '#18181b', pattern: 'club', hair: '#211c1a', skin: '#f5cfb4', height: 0.93, hairStyle: 'pony', eyes: 'bright', mouth: 'smile', acc: 'none', leftHanded: false, speed: 5.35, reaction: 0.15, accuracy: 0.88, smashFreq: 0.32, deception: 0.34 },
+    { id: 'wardani', rank: 9, name: '瓦尔达尼', en: 'P. K. Wardani', country: 'INA', gender: 'female', jersey: '#b91c1c', accent: '#111827', shorts: '#111827', pattern: 'wave', hair: '#171717', skin: '#d8a480', height: 0.95, hairStyle: 'bun', eyes: 'sharp', mouth: 'focus', acc: 'none', leftHanded: false, speed: 5.22, reaction: 0.16, accuracy: 0.87, smashFreq: 0.34, deception: 0.26 },
+    { id: 'okuhara', rank: 10, name: '奥原希望', en: 'N. Okuhara', country: 'JPN', gender: 'female', jersey: '#f8fafc', accent: '#dc2626', shorts: '#18181b', pattern: 'trim', hair: '#1c1917', skin: '#f2c8aa', height: 0.89, hairStyle: 'bob', eyes: 'bright', mouth: 'grin', acc: 'headband', leftHanded: false, speed: 5.42, reaction: 0.15, accuracy: 0.90, smashFreq: 0.22, deception: 0.30 }
+  ];
+
+  const COURTS = [
+    { name: '全英经典馆', mat: '#1a6850', woodA: '#8b5e3c', woodB: '#744c2e', bg: 0x0c1118, line: '#f5f8f6', light: 0xfff6e6 },
+    { name: '东京夜战馆', mat: '#13575f', woodA: '#232c3d', woodB: '#1a2230', bg: 0x080c14, line: '#e8fffa', light: 0xdbeafe },
+    { name: '枫木地板馆', mat: '#a97748', woodA: '#845733', woodB: '#704728', bg: 0x171310, line: '#fef08a', light: 0xffedd5 },
+    { name: '中央玻璃场', mat: '#155a48', woodA: '#202630', woodB: '#181d25', bg: 0x080a0f, line: '#ffffff', light: 0xf8fafc }
+  ];
+
+  const DRILLS = [
+    { id: 'deep_clear', name: '底线高远压制', target: 8, feed: 'steady', zone: { x: 0, z: -5.4, r: 1.85 } },
+    { id: 'net_spin', name: '网前滚网特训', target: 6, feed: 'net', zone: { x: 0, z: -1.35, r: 1.45 } },
+    { id: 'corner_rally', name: '四角拉吊连拍', target: 12, feed: 'corners', zone: null },
+    { id: 'smash_radar', name: '300km/h 重杀', target: 6, feed: 'smash', zone: { x: 0, z: -3.2, r: 2.3 }, minSpeed: 300 }
+  ];
+
+  const SKIN_SWATCHES = ['#fbe1cd', '#f5cfa8', '#eac09a', '#daa881', '#c18960', '#96603e', '#653d24'];
+  const HAIR_SWATCHES = ['#161618', '#33241a', '#63422b', '#9c6b3b', '#d1ad66', '#9e2a2b', '#2563eb', '#e2e8f0'];
+  const SHOE_SWATCHES = ['#f8fafc', '#18181b', '#dc2626', '#2563eb', '#eab308', '#10b981'];
+  const RACKET_SWATCHES = ['#e4ff47', '#ef4444', '#38bdf8', '#f97316', '#a855f7', '#f8fafc'];
+  const JERSEY_SWATCHES = ['#175b45', '#c82333', '#1d4ed8', '#f3f4f6', '#7e22ce', '#ea580c', '#18181b', '#ec4899'];
+  const ACCENT_SWATCHES = ['#e4ff47', '#ffffff', '#18181b', '#ef4444', '#38bdf8', '#f59e0b'];
+  const SHORTS_SWATCHES = ['#111827', '#1e293b', '#f8fafc', '#7f1d1d', '#14532d'];
+
+  const LEADERBOARD_SEED = [
+    { name: 'K_Vitidsarn', elo: 1560, w: 32, l: 7 },
+    { name: 'AllEngland', elo: 1445, w: 26, l: 10 },
+    { name: 'ShinjukuNet', elo: 1350, w: 20, l: 11 },
+    { name: 'FeatherArc', elo: 1260, w: 15, l: 12 },
+    { name: 'CourtTape', elo: 1165, w: 9, l: 14 }
+  ];
+
+  /* =========================================================
+     2. PERSISTENT PROFILE (DEFAULT NAME = "Player")
+     ========================================================= */
+  let profile = {
+    name: 'Player', gender: 'male', nat: 'CHN',
+    skin: '#f0c5a2', eyes: 'sharp', eyeColor: '#231812', mouth: 'smile', facial: 'none',
+    hairStyle: 'short', hair: '#161618', acc: 'none',
+    bodyScale: 1.00, leftHanded: false,
+    jersey: '#175b45', accent: '#e4ff47', shorts: '#111827', pattern: 'stripe',
+    shoeColor: '#f8fafc', racketColor: '#e4ff47',
+    elo: 1200, wins: 0, losses: 0, beatenRivals: [], clearedDrills: [],
+    timing: 'assisted', courtIdx: 0, muted: false
+  };
+  try {
+    const s = localStorage.getItem('solo_badminton_v4_prof');
+    if (s) { profile = Object.assign(profile, JSON.parse(s)); if (profile.nat === 'TPE') profile.nat = 'TWN'; }
+  } catch (e) {}
+
+  function saveProfile() {
+    try { localStorage.setItem('solo_badminton_v4_prof', JSON.stringify(profile)); } catch (e) {}
+  }
+  function getTier(elo) { return elo >= 1500 ? '双黄羽' : (elo >= 1350 ? '黄羽' : (elo >= 1220 ? '红羽' : '蓝羽')); }
+  const BEGINNER_M = [
+    { id: 'beg_m1', stage: 1, tierLabel: 'BEGINNER', rank: '新手', name: '新手陪练·阿杰', en: 'Beginner · Jay', country: 'CHN', gender: 'male', jersey: '#38bdf8', accent: '#ffffff', shorts: '#1e293b', pattern: 'club', hair: '#18181b', skin: '#f0c5a2', height: 0.99, hairStyle: 'short', eyes: 'bright', mouth: 'smile', acc: 'headband', leftHanded: false, speed: 3.65, reaction: 0.42, accuracy: 0.68, smashFreq: 0.06, deception: 0.05 },
+    { id: 'beg_m2', stage: 2, tierLabel: 'CLUB', rank: '业余', name: '球馆达人·健太', en: 'Club · Kenta', country: 'JPN', gender: 'male', jersey: '#16a34a', accent: '#fde047', shorts: '#0f172a', pattern: 'stripe', hair: '#27201c', skin: '#efc4a0', height: 1.00, hairStyle: 'parted', eyes: 'calm', mouth: 'grin', acc: 'none', leftHanded: false, speed: 4.30, reaction: 0.30, accuracy: 0.77, smashFreq: 0.16, deception: 0.14 }
+  ];
+  const BEGINNER_F = [
+    { id: 'beg_f1', stage: 1, tierLabel: 'BEGINNER', rank: '新手', name: '新手陪练·小悠', en: 'Beginner · Yuna', country: 'CHN', gender: 'female', jersey: '#fb7185', accent: '#ffffff', shorts: '#1e293b', pattern: 'club', hair: '#1c1917', skin: '#f3caa8', height: 0.94, hairStyle: 'pony', eyes: 'bright', mouth: 'smile', acc: 'headband', leftHanded: false, speed: 3.60, reaction: 0.42, accuracy: 0.68, smashFreq: 0.06, deception: 0.05 },
+    { id: 'beg_f2', stage: 2, tierLabel: 'CLUB', rank: '业余', name: '球馆达人·美咲', en: 'Club · Misaki', country: 'JPN', gender: 'female', jersey: '#0ea5e9', accent: '#fde047', shorts: '#0f172a', pattern: 'stripe', hair: '#241c19', skin: '#f1c6a6', height: 0.95, hairStyle: 'bob', eyes: 'calm', mouth: 'grin', acc: 'none', leftHanded: false, speed: 4.25, reaction: 0.30, accuracy: 0.77, smashFreq: 0.16, deception: 0.14 }
+  ];
+
+  // Progressive Ladder: Beginner -> Club -> World #10 -> ... -> World #1 (12 sequential stages!)
+  function getDivisionRivals() {
+    const base = profile.gender === 'female' ? BEGINNER_F : BEGINNER_M;
+    const pros = (profile.gender === 'female' ? WOMEN_TOP10 : MEN_TOP10).slice().reverse();
+    return base.concat(pros);
+  }
+  function getAllRivals() { return BEGINNER_M.concat(BEGINNER_F, MEN_TOP10, WOMEN_TOP10); }
+  function getUnlockedStageIndex() {
+    const ladder = getDivisionRivals();
+    for (let i = 0; i < ladder.length; i++) {
+      if (!profile.beatenRivals.includes(ladder[i].id)) return i;
+    }
+    return ladder.length - 1;
+  }
+  function getFlag(code) { const n = NATIONS.find(x => x.code === code); return n ? n.flag : '🏸'; }
+
+  /* =========================================================
+     3. DYNAMIC SYNCED PORTRAIT AVATAR RENDERER
+     (Matches the player's 3D face, hair, skin, accessories & kit!)
+     ========================================================= */
+  function drawPortraitAvatar(canvas, cfg) {
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    // Subtle radial backdrop
+    const bg = ctx.createRadialGradient(w * 0.5, h * 0.35, w * 0.1, w * 0.5, h * 0.5, w * 0.65);
+    bg.addColorStop(0, '#242c3a');
+    bg.addColorStop(1, '#0e1219');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+
+    // Shoulders & Jersey
+    ctx.fillStyle = cfg.jersey || '#175b45';
+    ctx.beginPath(); ctx.ellipse(w * 0.5, h * 0.96, w * 0.38, h * 0.26, 0, Math.PI, Math.PI * 2); ctx.fill();
+    // Accent collar V
+    ctx.strokeStyle = cfg.accent || '#e4ff47'; ctx.lineWidth = Math.max(2, w * 0.045);
+    ctx.beginPath(); ctx.moveTo(w * 0.37, h * 0.78); ctx.lineTo(w * 0.5, h * 0.90); ctx.lineTo(w * 0.63, h * 0.78); ctx.stroke();
+
+    // Back hair (bob / pony / bun)
+    ctx.fillStyle = cfg.hair || '#161618';
+    if (cfg.hairStyle === 'bob') {
+      ctx.beginPath(); ctx.ellipse(w * 0.5, h * 0.48, w * 0.28, h * 0.28, 0, 0, Math.PI * 2); ctx.fill();
+    } else if (cfg.hairStyle === 'pony') {
+      ctx.beginPath(); ctx.ellipse(w * 0.68, h * 0.26, w * 0.12, h * 0.14, 0.5, 0, Math.PI * 2); ctx.fill();
+    } else if (cfg.hairStyle === 'bun') {
+      ctx.beginPath(); ctx.arc(w * 0.5, h * 0.19, w * 0.11, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Neck & Head
+    ctx.fillStyle = cfg.skin || '#f0c5a2';
+    ctx.fillRect(w * 0.42, h * 0.62, w * 0.16, h * 0.16);
+    ctx.beginPath(); ctx.ellipse(w * 0.5, h * 0.47, w * 0.22, h * 0.25, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Hair Cap
+    ctx.fillStyle = cfg.hair || '#161618';
+    ctx.beginPath(); ctx.ellipse(w * 0.5, h * 0.36, w * 0.23, h * 0.17, 0, Math.PI, Math.PI * 2); ctx.fill();
+    if (cfg.hairStyle === 'curly') {
+      for (let i = -2; i <= 2; i++) {
+        ctx.beginPath(); ctx.arc(w * (0.5 + i * 0.08), h * 0.27, w * 0.075, 0, Math.PI * 2); ctx.fill();
+      }
+    } else if (cfg.hairStyle === 'parted') {
+      ctx.beginPath(); ctx.moveTo(w * 0.28, h * 0.35); ctx.quadraticCurveTo(w * 0.55, h * 0.28, w * 0.72, h * 0.42); ctx.lineTo(w * 0.72, h * 0.26); ctx.lineTo(w * 0.28, h * 0.26); ctx.fill();
+    }
+
+    // Headband
+    if (cfg.acc === 'headband') {
+      ctx.fillStyle = cfg.accent || '#e4ff47';
+      ctx.fillRect(w * 0.28, h * 0.31, w * 0.44, h * 0.065);
+    }
+
+    // Eyes & Eyebrows
+    ctx.fillStyle = cfg.eyeColor || '#231812';
+    const eyeY = h * 0.48;
+    const eyeR = cfg.eyes === 'bright' ? w * 0.036 : w * 0.028;
+    ctx.beginPath(); ctx.arc(w * 0.41, eyeY, eyeR, 0, Math.PI * 2); ctx.arc(w * 0.59, eyeY, eyeR, 0, Math.PI * 2); ctx.fill();
+    // Eyebrows
+    ctx.strokeStyle = cfg.hair || '#161618'; ctx.lineWidth = Math.max(1.5, w * 0.028); ctx.lineCap = 'round';
+    const tilt = cfg.eyes === 'sharp' ? 0.02 : 0;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.35, h * (0.42 - tilt)); ctx.lineTo(w * 0.46, h * (0.42 + tilt));
+    ctx.moveTo(w * 0.54, h * (0.42 + tilt)); ctx.lineTo(w * 0.65, h * (0.42 - tilt));
+    ctx.stroke();
+
+    // Sport Glasses
+    if (cfg.acc === 'glasses') {
+      ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = Math.max(1.5, w * 0.025);
+      ctx.strokeRect(w * 0.33, h * 0.43, w * 0.14, h * 0.09);
+      ctx.strokeRect(w * 0.53, h * 0.43, w * 0.14, h * 0.09);
+      ctx.beginPath(); ctx.moveTo(w * 0.47, h * 0.47); ctx.lineTo(w * 0.53, h * 0.47); ctx.stroke();
+    }
+
+    // Mouth
+    ctx.strokeStyle = '#6b3e30'; ctx.lineWidth = Math.max(1.5, w * 0.026);
+    ctx.beginPath();
+    if (cfg.mouth === 'smile') { ctx.arc(w * 0.5, h * 0.57, w * 0.065, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke(); }
+    else if (cfg.mouth === 'grin') { ctx.fillStyle = '#fff'; ctx.arc(w * 0.5, h * 0.57, w * 0.068, 0, Math.PI); ctx.fill(); ctx.stroke(); }
+    else { ctx.moveTo(w * 0.44, h * 0.60); ctx.lineTo(w * 0.56, h * 0.60); ctx.stroke(); }
+  }
+
+  /* =========================================================
+     4. WEB AUDIO SYNTHESIS
+     ========================================================= */
+  const AudioSys = {
+    ctx: null,
+    init() {
+      if (!this.ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) this.ctx = new AC(); }
+      if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+    },
+    playHit(power = 0.6, isSmash = false) {
+      if (profile.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator(); const g = this.ctx.createGain();
+      osc.type = isSmash ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(isSmash ? 610 + power * 230 : 370 + power * 170, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + (isSmash ? 0.11 : 0.08));
+      g.gain.setValueAtTime(isSmash ? 0.34 : 0.22, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + (isSmash ? 0.12 : 0.09));
+      osc.connect(g); g.connect(this.ctx.destination); osc.start(now); osc.stop(now + 0.13);
+
+      const sz = Math.floor(this.ctx.sampleRate * 0.045);
+      const buf = this.ctx.createBuffer(1, sz, this.ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < sz; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (sz * 0.24));
+      const n = this.ctx.createBufferSource(); n.buffer = buf;
+      const flt = this.ctx.createBiquadFilter(); flt.type = 'bandpass'; flt.frequency.value = isSmash ? 2500 : 1700;
+      const ng = this.ctx.createGain(); ng.gain.setValueAtTime(isSmash ? 0.3 : 0.15, now);
+      n.connect(flt); flt.connect(ng); ng.connect(this.ctx.destination); n.start(now);
+    },
+    playNetClip() {
+      if (profile.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator(); const g = this.ctx.createGain();
+      osc.type = 'square'; osc.frequency.setValueAtTime(195, now); osc.frequency.exponentialRampToValueAtTime(80, now + 0.07);
+      g.gain.setValueAtTime(0.11, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      osc.connect(g); g.connect(this.ctx.destination); osc.start(now); osc.stop(now + 0.08);
+    },
+    playWhistle(good = true) {
+      if (profile.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator(); const g = this.ctx.createGain();
+      osc.type = 'sine'; osc.frequency.setValueAtTime(good ? 680 : 320, now); osc.frequency.setValueAtTime(good ? 900 : 250, now + 0.09);
+      g.gain.setValueAtTime(0.13, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.connect(g); g.connect(this.ctx.destination); osc.start(now); osc.stop(now + 0.25);
+    },
+    playClap() {
+      if (profile.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      for (let c = 0; c < 4; c++) {
+        const t = now + c * 0.06 + Math.random() * 0.02;
+        const sz = Math.floor(this.ctx.sampleRate * 0.06);
+        const buf = this.ctx.createBuffer(1, sz, this.ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < sz; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (sz * 0.3));
+        const src = this.ctx.createBufferSource(); src.buffer = buf;
+        const flt = this.ctx.createBiquadFilter(); flt.type = 'bandpass'; flt.frequency.value = 1150 + Math.random() * 450;
+        const g = this.ctx.createGain(); g.gain.setValueAtTime(0.11, t);
+        src.connect(flt); flt.connect(g); g.connect(this.ctx.destination); src.start(t);
+      }
+    }
+  };
+
+  /* =========================================================
+     5. HIGH-RES PROCEDURAL TEXTURES (WOOD, MAT, NET, FACE, KNIT)
+     ========================================================= */
+  function makeFineWoodTexture(colA, colB) {
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = colA; ctx.fillRect(0, 0, 512, 512);
+    for (let row = 0; row < 16; row++) {
+      const y = row * 32;
+      ctx.fillStyle = row % 2 === 0 ? colA : colB;
+      ctx.fillRect(0, y, 512, 31);
+      // Wood grain fibers
+      ctx.strokeStyle = 'rgba(0,0,0,0.06)'; ctx.lineWidth = 1;
+      for (let g = 0; g < 6; g++) {
+        ctx.beginPath(); ctx.moveTo(0, y + 4 + g * 4.5);
+        ctx.bezierCurveTo(160, y + 2 + g * 4, 340, y + 7 + g * 4, 512, y + 4 + g * 4.5);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(0, y + 31, 512, 1);
+      const seam = ((row * 113 + 70) % 440) + 30;
+      ctx.fillRect(seam, y, 1.5, 32);
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(7, 7); tex.anisotropy = 4;
+    return tex;
+  }
+
+  function makeFineCourtMatTexture(matHex, lineHex) {
+    const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 2048;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = matHex; ctx.fillRect(0, 0, 1024, 2048);
+
+    // Subtle PVC micro-grain & spotlight gradient
+    const rad = ctx.createRadialGradient(512, 1024, 80, 512, 1024, 980);
+    rad.addColorStop(0, 'rgba(255,255,255,0.08)');
+    rad.addColorStop(1, 'rgba(0,0,0,0.16)');
+    ctx.fillStyle = rad; ctx.fillRect(0, 0, 1024, 2048);
+
+    for (let i = 0; i < 12000; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.03)';
+      ctx.fillRect(Math.random() * 1024, Math.random() * 2048, 2, 2);
+    }
+    // Subtle realistic shoe scuffs around service T
+    ctx.fillStyle = 'rgba(255,255,255,0.022)';
+    for (let s = 0; s < 40; s++) {
+      ctx.beginPath();
+      ctx.ellipse(512 + (Math.random() - 0.5) * 320, 1024 + (Math.random() > 0.5 ? 360 : -360) + (Math.random() - 0.5) * 180, 14, 5, Math.random() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const mx = x => ((x + 3.7) / 7.4) * 1024;
+    const mz = z => ((z + 7.4) / 14.8) * 2048;
+    ctx.strokeStyle = lineHex; ctx.lineWidth = 7;
+    ctx.strokeRect(mx(-3.05), mz(-6.7), mx(3.05) - mx(-3.05), mz(6.7) - mz(-6.7));
+    ctx.beginPath();
+    ctx.moveTo(mx(-2.59), mz(-6.7)); ctx.lineTo(mx(-2.59), mz(6.7));
+    ctx.moveTo(mx(2.59), mz(-6.7)); ctx.lineTo(mx(2.59), mz(6.7));
+    ctx.moveTo(mx(-3.05), mz(-1.98)); ctx.lineTo(mx(3.05), mz(-1.98));
+    ctx.moveTo(mx(-3.05), mz(1.98)); ctx.lineTo(mx(3.05), mz(1.98));
+    ctx.moveTo(mx(-3.05), mz(-5.94)); ctx.lineTo(mx(3.05), mz(-5.94));
+    ctx.moveTo(mx(-3.05), mz(5.94)); ctx.lineTo(mx(3.05), mz(5.94));
+    ctx.moveTo(mx(0), mz(-6.7)); ctx.lineTo(mx(0), mz(-1.98));
+    ctx.moveTo(mx(0), mz(1.98)); ctx.lineTo(mx(0), mz(6.7));
+    ctx.stroke();
+
+    const tex = new THREE.CanvasTexture(cv); tex.anisotropy = 8;
+    return tex;
+  }
+
+  function makeFineNetTexture() {
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128;
+    const ctx = cv.getContext('2d');
+    ctx.clearRect(0, 0, 256, 128);
+    ctx.strokeStyle = 'rgba(20, 24, 30, 0.78)'; ctx.lineWidth = 1.6;
+    for (let x = 0; x <= 256; x += 8) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 128); ctx.stroke(); }
+    for (let y = 0; y <= 128; y += 8) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke(); }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(4, 1);
+    return tex;
+  }
+
+  function makeKnitJerseyTexture(primary, accent, pattern, natCode) {
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = primary; ctx.fillRect(0, 0, 512, 512);
+
+    // Subtle sport mesh knit micro-weave
+    ctx.fillStyle = 'rgba(255,255,255,0.038)';
+    for (let y = 0; y < 512; y += 4) for (let x = (y % 8 === 0 ? 0 : 2); x < 512; x += 6) ctx.fillRect(x, y, 2, 2);
+
+    // Breathable side mesh panels (u = 0.25 -> x=128, u = 0.75 -> x=384)
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    ctx.fillRect(108, 0, 40, 512);
+    ctx.fillRect(364, 0, 40, 512);
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    for (let y = 8; y < 504; y += 8) {
+      for (let x = 114; x < 144; x += 6) ctx.fillRect(x, y, 2, 3);
+      for (let x = 370; x < 400; x += 6) ctx.fillRect(x, y, 2, 3);
+    }
+
+    // Pro jersey graphic patterns (u=0.5 / x=256 is FRONT chest; u=0/1 is BACK)
+    ctx.fillStyle = accent;
+    if (pattern === 'stripe') {
+      ctx.fillRect(0, 156, 512, 26);
+      ctx.fillRect(0, 194, 512, 10);
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(0, 146, 512, 5);
+    } else if (pattern === 'bolt') {
+      ctx.beginPath();
+      ctx.moveTo(150, 95); ctx.lineTo(256, 225); ctx.lineTo(362, 95);
+      ctx.lineTo(362, 142); ctx.lineTo(256, 272); ctx.lineTo(150, 142);
+      ctx.closePath(); ctx.fill();
+      ctx.fillRect(0, 468, 512, 22);
+    } else if (pattern === 'wave') {
+      ctx.globalAlpha = 0.42; ctx.strokeStyle = accent; ctx.lineWidth = 12;
+      for (let y = 76; y < 440; y += 52) {
+        ctx.beginPath(); ctx.moveTo(0, y);
+        ctx.quadraticCurveTo(128, y - 30, 256, y);
+        ctx.quadraticCurveTo(384, y + 30, 512, y);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    } else if (pattern === 'trim') {
+      ctx.fillRect(0, 0, 512, 30); ctx.fillRect(0, 472, 512, 40);
+      ctx.fillRect(122, 0, 12, 512); ctx.fillRect(378, 0, 12, 512);
+    } else {
+      ctx.fillRect(0, 0, 512, 24);
+      ctx.fillRect(0, 470, 512, 18);
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.beginPath(); ctx.moveTo(180, 72); ctx.lineTo(256, 170); ctx.lineTo(332, 72); ctx.lineTo(304, 72); ctx.lineTo(256, 134); ctx.lineTo(208, 72); ctx.closePath(); ctx.fill();
+    }
+
+    // FRONT left-chest crest & sponsor line (LatheGeometry u=0.5 -> x=256 faces -Z FRONT)
+    ctx.fillStyle = accent;
+    ctx.beginPath(); ctx.arc(218, 136, 14, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = primary;
+    ctx.beginPath(); ctx.arc(218, 136, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(274, 130, 34, 6);
+    ctx.fillRect(280, 141, 22, 4);
+
+    // BACK country code (LatheGeometry u=0 / u=1 -> x=0 & x=512 faces +Z BACK, wrapped seamlessly)
+    const code = (natCode || 'CHN').toUpperCase();
+    ctx.fillStyle = accent;
+    ctx.font = '900 54px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(code, 0, 195);
+    ctx.fillText(code, 512, 195);
+    // Subtle back collar tape & pro shoulder stripe
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.fillRect(0, 140, 48, 5); ctx.fillRect(464, 140, 48, 5);
+
+    const tex = new THREE.CanvasTexture(cv); tex.anisotropy = 4;
+    tex.wrapS = THREE.RepeatWrapping;
+    return tex;
+  }
+
+  function makeHeadFaceTexture(cfg) {
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512;
+    const ctx = cv.getContext('2d');
+    const skin = cfg.skin || '#f0c5a2';
+    ctx.fillStyle = skin; ctx.fillRect(0, 0, 512, 512);
+
+    // Soft anatomical ambient occlusion: forehead top, temples, under-jaw shadow
+    const gradTop = ctx.createLinearGradient(0, 0, 0, 180);
+    gradTop.addColorStop(0, 'rgba(65,38,24,0.16)'); gradTop.addColorStop(1, 'rgba(65,38,24,0)');
+    ctx.fillStyle = gradTop; ctx.fillRect(0, 0, 512, 180);
+
+    const gradJaw = ctx.createLinearGradient(0, 360, 0, 512);
+    gradJaw.addColorStop(0, 'rgba(80,45,30,0)'); gradJaw.addColorStop(1, 'rgba(80,45,30,0.22)');
+    ctx.fillStyle = gradJaw; ctx.fillRect(0, 360, 512, 152);
+
+    // Warm cheek blush & subtle eye-socket shading around front UV (x=256)
+    ctx.fillStyle = 'rgba(218, 112, 96, 0.16)';
+    ctx.beginPath(); ctx.ellipse(200, 296, 26, 15, 0, 0, Math.PI * 2); ctx.ellipse(312, 296, 26, 15, 0, 0, Math.PI * 2); ctx.fill();
+
+    ctx.fillStyle = 'rgba(120, 72, 52, 0.10)';
+    ctx.beginPath(); ctx.ellipse(216, 250, 22, 12, 0, 0, Math.PI * 2); ctx.ellipse(296, 250, 22, 12, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Subtle bridge highlight & philtrum
+    ctx.fillStyle = 'rgba(255, 245, 235, 0.16)';
+    ctx.beginPath(); ctx.ellipse(256, 266, 7, 22, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Subtle painted lip base (3D mouth details sit right on top for crispness)
+    ctx.fillStyle = 'rgba(175, 92, 82, 0.34)';
+    ctx.beginPath(); ctx.ellipse(256, 336, 18, 6, 0, 0, Math.PI * 2); ctx.fill();
+
+    return new THREE.CanvasTexture(cv);
+  }
+
+  /* =========================================================
+     6. THREE.JS SCENE & FINELY TEXTURED COURT
+     ========================================================= */
+  const container = document.getElementById('webgl-container');
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 100);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  container.appendChild(renderer.domElement);
+
+  scene.add(new THREE.AmbientLight(0xdce6f2, 0.68));
+  const mainLight = new THREE.DirectionalLight(0xfff6e6, 0.98);
+  mainLight.position.set(5, 16, 9);
+  mainLight.castShadow = true;
+  mainLight.shadow.mapSize.width = 1024; mainLight.shadow.mapSize.height = 1024;
+  mainLight.shadow.camera.near = 2; mainLight.shadow.camera.far = 36;
+  mainLight.shadow.camera.left = -9; mainLight.shadow.camera.right = 9;
+  mainLight.shadow.camera.top = 10; mainLight.shadow.camera.bottom = -10;
+  scene.add(mainLight);
+
+  const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.42);
+  rimLight.position.set(-7, 10, -10);
+  scene.add(rimLight);
+
+  let surroundMesh, matMesh, crowdHeads = [];
+
+  function buildArena() {
+    surroundMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(38, 38),
+      new THREE.MeshStandardMaterial({ map: makeFineWoodTexture('#8b5e3c', '#744c2e'), roughness: 0.48, metalness: 0.05 })
+    );
+    surroundMesh.rotation.x = -Math.PI / 2; surroundMesh.position.y = -0.02; surroundMesh.receiveShadow = true;
+    scene.add(surroundMesh);
+
+    matMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(7.4, 14.8),
+      new THREE.MeshStandardMaterial({ map: makeFineCourtMatTexture('#1a6850', '#f5f8f6'), roughness: 0.72, metalness: 0.02 })
+    );
+    matMesh.rotation.x = -Math.PI / 2; matMesh.receiveShadow = true;
+    scene.add(matMesh);
+
+    // Net Posts & Fine Woven Net
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.35, metalness: 0.6 });
+    [-3.12, 3.12].forEach(px => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.032, 1.56, 12), postMat);
+      post.position.set(px, 0.78, 0); post.castShadow = true; scene.add(post);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.38), postMat);
+      base.position.set(px, 0.04, 0); scene.add(base);
+    });
+    const tape = new THREE.Mesh(new THREE.BoxGeometry(6.28, 0.068, 0.024), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    tape.position.set(0, 1.53, 0); scene.add(tape);
+    const netPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(6.24, 0.76),
+      new THREE.MeshBasicMaterial({ map: makeFineNetTexture(), transparent: true, side: THREE.DoubleSide })
+    );
+    netPlane.position.set(0, 1.14, 0); scene.add(netPlane);
+
+    // Subtle Arena Perimeter & Stands
+    const boardMat = new THREE.MeshStandardMaterial({ color: 0x121720, roughness: 0.7 });
+    [-5.6, 5.6].forEach(bx => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.64, 14.4), boardMat);
+      b.position.set(bx, 0.32, 0); scene.add(b);
+    });
+    const backBoard = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.72, 0.18), boardMat);
+    backBoard.position.set(0, 0.36, -8.8); scene.add(backBoard);
+
+    const standMat = new THREE.MeshStandardMaterial({ color: 0x151b26, roughness: 0.85 });
+    const backStand = new THREE.Mesh(new THREE.BoxGeometry(20, 3.6, 3.4), standMat);
+    backStand.position.set(0, 1.6, -11.6); scene.add(backStand);
+    [-9.4, 9.4].forEach(sx => {
+      const st = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.2, 16.5), standMat);
+      st.position.set(sx, 1.0, -0.5); scene.add(st);
+    });
+    const palette = [0xe4ff47, 0x3ef2a4, 0x94a3b8, 0x3b82f6, 0xf87171, 0xf1f5f9];
+    for (let i = 0; i < 36; i++) {
+      const h = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), new THREE.MeshLambertMaterial({ color: palette[i % palette.length] }));
+      if (i < 18) h.position.set(-7.5 + (i % 18) * 0.88, 2.85 + (i % 2) * 0.65, -10.4 - (i % 2) * 0.7);
+      else h.position.set(i % 2 === 0 ? -8.4 : 8.4, 2.35, -6.5 + Math.floor((i - 18) / 2) * 1.45);
+      h.userData = { baseY: h.position.y, phase: Math.random() * Math.PI * 2 };
+      scene.add(h); crowdHeads.push(h);
+    }
+
+    const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff8e8 });
+    [-4.8, 0, 4.8].forEach(bz => {
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.08, 0.24), lampMat);
+      lamp.position.set(0, 9.7, bz); scene.add(lamp);
+    });
+  }
+  buildArena();
+
+  function applyCourtTheme(idx) {
+    const c = COURTS[idx] || COURTS[0];
+    profile.courtIdx = idx;
+    surroundMesh.material.map = makeFineWoodTexture(c.woodA, c.woodB); surroundMesh.material.needsUpdate = true;
+    matMesh.material.map = makeFineCourtMatTexture(c.mat, c.line); matMesh.material.needsUpdate = true;
+    scene.background = new THREE.Color(c.bg);
+    scene.fog = new THREE.Fog(c.bg, 16, 38);
+    mainLight.color.setHex(c.light);
+    document.getElementById('hud-court-label').textContent = c.name;
+    document.getElementById('set-court').value = String(idx);
+    saveProfile();
+  }
+
+  /* =========================================================
+     7. HIGH-DETAIL SCULPTED ANATOMICAL CHARACTER RIG
+     (100% Verified -Z Front Orientation, 3D Facial Features, Layered Hair,
+      Sculpted Athletic Anatomy, Pro Jersey, Detailed Shoes & Racket)
+     ========================================================= */
+  function makeSculptedLimb(rTop, rMid, rBot, len, mat, segs) {
+    const pts = [
+      new THREE.Vector2(rBot * 0.90, 0),
+      new THREE.Vector2(rBot, len * 0.10),
+      new THREE.Vector2(rMid * 0.96, len * 0.36),
+      new THREE.Vector2(rMid, len * 0.62),
+      new THREE.Vector2(rTop, len * 0.88),
+      new THREE.Vector2(rTop * 0.92, len)
+    ];
+    const geo = new THREE.LatheGeometry(pts, segs || 18);
+    geo.translate(0, -len, 0);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = true;
+    return mesh;
+  }
+
+  let _racketStringTex = null;
+  function getRacketStringTex() {
+    if (_racketStringTex) return _racketStringTex;
+    const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128;
+    const ctx = cv.getContext('2d');
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.strokeStyle = 'rgba(248,250,252,0.58)'; ctx.lineWidth = 1.3;
+    for (let i = 8; i < 128; i += 8) {
+      ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 128); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(128, i); ctx.stroke();
+    }
+    // Pro stencil mark in center
+    ctx.strokeStyle = 'rgba(228,255,71,0.55)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(64, 64, 18, 0, Math.PI * 2); ctx.stroke();
+    _racketStringTex = new THREE.CanvasTexture(cv);
+    return _racketStringTex;
+  }
+
+  function makeHairStrandTexture(baseHex) {
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = baseHex || '#161618';
+    ctx.fillRect(0, 0, 256, 256);
+    // Fine directional hair strands & subtle anisotropic sheen
+    for (let x = 0; x < 256; x += 2) {
+      ctx.fillStyle = (x % 4 === 0) ? 'rgba(255,255,255,0.075)' : 'rgba(0,0,0,0.14)';
+      ctx.fillRect(x, 0, 1, 256);
+    }
+    const sheen = ctx.createLinearGradient(0, 52, 0, 130);
+    sheen.addColorStop(0, 'rgba(255,255,255,0)');
+    sheen.addColorStop(0.5, 'rgba(255,255,255,0.16)');
+    sheen.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sheen; ctx.fillRect(0, 52, 256, 78);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+  }
+
+  function buildSculptedCharacter(cfg) {
+    const root = new THREE.Group();
+    const isFem = cfg.gender === 'female';
+    const handSign = cfg.leftHanded ? -1 : 1;
+
+    const skinColor = cfg.skin || '#f0c5a2';
+    const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.56, metalness: 0.02 });
+    const jerseyTex = makeKnitJerseyTexture(cfg.jersey, cfg.accent, cfg.pattern || 'stripe', cfg.country || cfg.nat);
+    const jerseyMat = new THREE.MeshStandardMaterial({ map: jerseyTex, roughness: 0.78, metalness: 0.03 });
+    const jerseySolidMat = new THREE.MeshStandardMaterial({ color: cfg.jersey || '#155e49', roughness: 0.78, metalness: 0.03 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: cfg.accent || '#e4ff47', roughness: 0.48, metalness: 0.10 });
+    const shortsMat = new THREE.MeshStandardMaterial({ color: cfg.shorts || '#111827', roughness: 0.80, metalness: 0.02 });
+    const hairMat = new THREE.MeshStandardMaterial({ map: makeHairStrandTexture(cfg.hair || '#161618'), roughness: 0.54, metalness: 0.12 });
+    const sockMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.84 });
+    const shoeMat = new THREE.MeshStandardMaterial({ color: cfg.shoeColor || '#f8fafc', roughness: 0.36, metalness: 0.06 });
+    const shoeTrimMat = new THREE.MeshStandardMaterial({ color: cfg.accent || '#e4ff47', roughness: 0.42, metalness: 0.12 });
+    const laceMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 });
+    const midsoleMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.48 });
+    const soleMat = new THREE.MeshStandardMaterial({ color: 0xc2782e, roughness: 0.72 });
+
+    const footRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.35, 0.41, 36),
+      new THREE.MeshBasicMaterial({ color: 0xe4ff47, transparent: true, opacity: 0.42, side: THREE.DoubleSide })
+    );
+    footRing.rotation.x = -Math.PI / 2; footRing.position.y = 0.015;
+    root.add(footRing);
+
+    const rigScale = new THREE.Group();
+    rigScale.scale.setScalar(cfg.height || (isFem ? 0.96 : 1.01));
+    root.add(rigScale);
+
+    // ---- PELVIS & ATHLETIC WAIST (7.8-Head Realistic Proportions) ----
+    const pelvis = new THREE.Group();
+    pelvis.position.y = 0.96;
+    rigScale.add(pelvis);
+
+    const hipMesh = new THREE.Mesh(new THREE.SphereGeometry(isFem ? 0.145 : 0.152, 22, 16), shortsMat);
+    hipMesh.scale.set(1.06, 0.62, 0.76); hipMesh.castShadow = true;
+    pelvis.add(hipMesh);
+
+    const waistBand = new THREE.Mesh(new THREE.CylinderGeometry(isFem ? 0.130 : 0.144, isFem ? 0.140 : 0.150, 0.040, 22), accentMat);
+    waistBand.scale.set(1.05, 1, 0.74); waistBand.position.y = 0.055;
+    pelvis.add(waistBand);
+
+    // Women's sculpted pleated badminton skort
+    if (isFem) {
+      const skPts = [
+        new THREE.Vector2(0.224, -0.27),
+        new THREE.Vector2(0.200, -0.17),
+        new THREE.Vector2(0.165, -0.06),
+        new THREE.Vector2(0.136, 0.04)
+      ];
+      const skGeo = new THREE.LatheGeometry(skPts, 32);
+      const posAttr = skGeo.attributes.position;
+      for (let i = 0; i < posAttr.count; i++) {
+        const vx = posAttr.getX(i), vy = posAttr.getY(i), vz = posAttr.getZ(i);
+        if (vy < -0.07) {
+          const ang = Math.atan2(vz, vx);
+          const pleat = 1 + Math.sin(ang * 16) * 0.048 * ((-vy - 0.07) / 0.20);
+          posAttr.setXYZ(i, vx * pleat, vy, vz * pleat);
+        }
+      }
+      skGeo.computeVertexNormals();
+      const sk = new THREE.Mesh(skGeo, shortsMat);
+      sk.scale.set(1.04, 1, 0.88); sk.castShadow = true;
+      pelvis.add(sk);
+
+      const skHem = new THREE.Mesh(new THREE.TorusGeometry(0.220, 0.007, 8, 32), accentMat);
+      skHem.rotation.x = Math.PI / 2; skHem.scale.set(1.04, 0.88, 1); skHem.position.y = -0.265;
+      pelvis.add(skHem);
+    }
+
+    // ---- SCULPTED ANATOMICAL TORSO + TRAPEZIUS ----
+    const torsoPivot = new THREE.Group();
+    torsoPivot.position.y = 0.05;
+    pelvis.add(torsoPivot);
+
+    const tPts = isFem
+      ? [
+          new THREE.Vector2(0.132, 0.0),
+          new THREE.Vector2(0.116, 0.14),
+          new THREE.Vector2(0.148, 0.30),
+          new THREE.Vector2(0.158, 0.42),
+          new THREE.Vector2(0.150, 0.49),
+          new THREE.Vector2(0.064, 0.54)
+        ]
+      : [
+          new THREE.Vector2(0.144, 0.0),
+          new THREE.Vector2(0.138, 0.14),
+          new THREE.Vector2(0.172, 0.31),
+          new THREE.Vector2(0.194, 0.44),
+          new THREE.Vector2(0.184, 0.50),
+          new THREE.Vector2(0.070, 0.55)
+        ];
+    const torsoMesh = new THREE.Mesh(new THREE.LatheGeometry(tPts, 32), jerseyMat);
+    torsoMesh.scale.set(1.10, 1, 0.70); torsoMesh.castShadow = true;
+    torsoPivot.add(torsoMesh);
+
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(isFem ? 0.064 : 0.070, 0.011, 10, 24), accentMat);
+    collar.rotation.x = Math.PI / 2; collar.position.y = 0.53;
+    torsoPivot.add(collar);
+
+    const hemTrim = new THREE.Mesh(new THREE.TorusGeometry(isFem ? 0.132 : 0.144, 0.007, 8, 24), accentMat);
+    hemTrim.rotation.x = Math.PI / 2; hemTrim.scale.set(1.10, 0.70, 1); hemTrim.position.y = 0.010;
+    torsoPivot.add(hemTrim);
+
+    // ---- NECK & REALISTIC ZERO-OVERLAP 3D SCULPTED HEAD (FACING -Z) ----
+    const headPivot = new THREE.Group();
+    headPivot.position.y = 0.54;
+    torsoPivot.add(headPivot);
+
+    // Anatomical tapered neck + clavicle base
+    const neckPts = [
+      new THREE.Vector2(0.056, 0.0),
+      new THREE.Vector2(0.045, 0.035),
+      new THREE.Vector2(0.042, 0.085),
+      new THREE.Vector2(0.046, 0.105)
+    ];
+    const neck = new THREE.Mesh(new THREE.LatheGeometry(neckPts, 16), skinMat);
+    neck.castShadow = true;
+    headPivot.add(neck);
+
+    // Sculpted Oval Cranium (R = 0.104, center y = 0.175)
+    const faceTex = makeHeadFaceTexture(cfg);
+    const headSkinMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.54, metalness: 0.02 });
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.104, 28, 22), headSkinMat);
+    head.scale.set(0.89, 1.05, 0.96);
+    head.rotation.y = Math.PI / 2;
+    head.position.y = 0.175; head.castShadow = true;
+    headPivot.add(head);
+
+    // Tapered Realistic Jawline & Chin
+    const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.068, 18, 14), skinMat);
+    jaw.scale.set(0.86, 0.82, 0.90);
+    jaw.position.set(0, 0.114, -0.024);
+    headPivot.add(jaw);
+
+    // Sculpted Realistic Nose (Bridge + Tip)
+    const noseBridge = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.011, 0.032, 10), skinMat);
+    noseBridge.rotation.x = 0.24;
+    noseBridge.position.set(0, 0.168, -0.097);
+    headPivot.add(noseBridge);
+    const noseTip = new THREE.Mesh(new THREE.SphereGeometry(0.011, 10, 8), skinMat);
+    noseTip.scale.set(1.15, 0.85, 0.95);
+    noseTip.position.set(0, 0.153, -0.104);
+    headPivot.add(noseTip);
+
+    // Sculpted Ears (±X)
+    [-1, 1].forEach(side => {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.020, 12, 10), skinMat);
+      ear.scale.set(0.38, 1.15, 0.76);
+      ear.position.set(side * 0.092, 0.168, 0.005);
+      headPivot.add(ear);
+    });
+
+    // Realistic Detailed Eyes (Sclera, Custom Iris Color, Pupil, Eyelid Crease, Catchlight)
+    const scleraMat = new THREE.MeshStandardMaterial({ color: 0xfbfbfa, roughness: 0.22 });
+    const irisMat = new THREE.MeshStandardMaterial({ color: cfg.eyeColor || '#231812', roughness: 0.16, metalness: 0.15 });
+    const pupilMat = new THREE.MeshBasicMaterial({ color: 0x0a0a0c });
+    const shineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const lidMat = new THREE.MeshStandardMaterial({ color: 0x3b2a22, roughness: 0.7 });
+    const browMat = new THREE.MeshStandardMaterial({ color: cfg.hair || '#161618', roughness: 0.72 });
+    const eyeScaleY = cfg.eyes === 'bright' ? 1.12 : (cfg.eyes === 'sharp' ? 0.76 : 0.94);
+    const browTilt = cfg.eyes === 'sharp' ? 0.16 : (cfg.eyes === 'bright' ? -0.05 : 0.04);
+
+    [-1, 1].forEach(side => {
+      const eyeGrp = new THREE.Group();
+      eyeGrp.position.set(side * 0.034, 0.184, -0.092);
+      eyeGrp.rotation.y = -side * 0.24;
+      const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.0135, 14, 12), scleraMat);
+      sclera.scale.set(1.22, 0.82 * eyeScaleY, 0.42);
+      eyeGrp.add(sclera);
+      const iris = new THREE.Mesh(new THREE.SphereGeometry(0.0082, 12, 10), irisMat);
+      iris.scale.set(1, eyeScaleY, 0.42);
+      iris.position.z = -0.0042;
+      eyeGrp.add(iris);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.0045, 10, 8), pupilMat);
+      pupil.scale.set(1, eyeScaleY, 0.42);
+      pupil.position.z = -0.0064;
+      eyeGrp.add(pupil);
+      const glint = new THREE.Mesh(new THREE.SphereGeometry(0.0024, 6, 6), shineMat);
+      glint.position.set(side * 0.0024, 0.0026, -0.0080);
+      eyeGrp.add(glint);
+      // Upper Eyelid Lash Line
+      const lash = new THREE.Mesh(new THREE.TorusGeometry(0.0135, 0.0018, 6, 12, Math.PI * 0.85), lidMat);
+      lash.rotation.z = Math.PI * 0.08; lash.position.set(0, 0.003 * eyeScaleY, -0.0045);
+      eyeGrp.add(lash);
+      headPivot.add(eyeGrp);
+
+      // Curved Sculpted Eyebrow (y = 0.202, strictly below hairline!)
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.0062, 0.008), browMat);
+      brow.position.set(side * 0.035, 0.203, -0.093);
+      brow.rotation.y = -side * 0.22;
+      brow.rotation.z = side * browTilt;
+      headPivot.add(brow);
+    });
+
+    // Realistic Sculpted Lips / Expression
+    const lipMat = new THREE.MeshStandardMaterial({ color: isFem ? 0xc26560 : 0xa65a4e, roughness: 0.48 });
+    if (cfg.mouth === 'grin') {
+      const teeth = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.009, 0.007), scleraMat);
+      teeth.position.set(0, 0.129, -0.090);
+      headPivot.add(teeth);
+      const mouthRim = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0034, 6, 14, Math.PI), lipMat);
+      mouthRim.rotation.z = Math.PI; mouthRim.position.set(0, 0.133, -0.091);
+      headPivot.add(mouthRim);
+    } else if (cfg.mouth === 'smile') {
+      const smile = new THREE.Mesh(new THREE.TorusGeometry(0.017, 0.0034, 6, 14, Math.PI * 0.78), lipMat);
+      smile.rotation.z = Math.PI * 1.11; smile.position.set(0, 0.135, -0.091);
+      headPivot.add(smile);
+    } else {
+      const lip = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.0050, 0.006), lipMat);
+      lip.position.set(0, 0.130, -0.091);
+      headPivot.add(lip);
+    }
+
+    // Optional Facial Hair / Cheek Blush
+    if (cfg.facial === 'stubble' || cfg.facial === 'goatee') {
+      const beardMat = new THREE.MeshStandardMaterial({ color: cfg.hair || '#161618', roughness: 0.9, transparent: true, opacity: cfg.facial === 'stubble' ? 0.35 : 0.85 });
+      const chinBeard = new THREE.Mesh(new THREE.SphereGeometry(0.052, 14, 10, 0, Math.PI * 2, Math.PI * 0.55, Math.PI * 0.45), beardMat);
+      chinBeard.scale.set(cfg.facial === 'goatee' ? 0.62 : 1.05, 0.95, 0.95);
+      chinBeard.position.set(0, 0.118, -0.044);
+      headPivot.add(chinBeard);
+    } else if (cfg.facial === 'blush') {
+      const blushMat = new THREE.MeshBasicMaterial({ color: 0xf472b6, transparent: true, opacity: 0.28 });
+      [-1, 1].forEach(s => {
+        const bl = new THREE.Mesh(new THREE.CircleGeometry(0.018, 12), blushMat);
+        bl.position.set(s * 0.048, 0.158, -0.085); bl.rotation.y = Math.PI - s * 0.45;
+        headPivot.add(bl);
+      });
+    }
+
+    // ---- ZERO-OVERLAP SCULPTED 3D HAIRSTYLES (Strict Hairline Clearance Above y=0.222 & Back +Z) ----
+    const hStyle = cfg.hairStyle || 'short';
+    // Top-and-back crown shell (tilted back so forehead is 100% open & clean!)
+    const capTheta = hStyle === 'buzz' ? Math.PI * 0.46 : Math.PI * 0.49;
+    const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.109, 26, 18, 0, Math.PI * 2, 0, capTheta), hairMat);
+    hairCap.scale.set(0.92, 1.04, 0.99);
+    hairCap.position.set(0, 0.184, 0.015);
+    hairCap.rotation.x = 0.24; // Tilts hairline cleanly above eyebrows!
+    hairCap.castShadow = true;
+    headPivot.add(hairCap);
+
+    // Back-and-sides occipital shell ONLY (phi = -0.35*PI to +1.35*PI -> strictly behind +Z/sides, NEVER across front face!)
+    const backHair = new THREE.Mesh(
+      new THREE.SphereGeometry(0.107, 22, 14, -Math.PI * 0.35, Math.PI * 1.70, Math.PI * 0.32, Math.PI * 0.44),
+      hairMat
+    );
+    backHair.scale.set(0.92, 0.98, 0.98);
+    backHair.rotation.y = -Math.PI / 2; // Centers open gap cleanly at -Z front face!
+    backHair.position.set(0, 0.174, 0.010);
+    headPivot.add(backHair);
+
+    let ponyPivot = null, ponyMid = null;
+    if (hStyle === 'pony') {
+      [-1, 1].forEach(s => {
+        const sideLock = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 10), hairMat);
+        sideLock.scale.set(0.75, 1.25, 0.62);
+        sideLock.position.set(s * 0.072, 0.226, -0.044);
+        sideLock.rotation.z = -s * 0.24;
+        headPivot.add(sideLock);
+      });
+      ponyPivot = new THREE.Group();
+      ponyPivot.position.set(0, 0.205, 0.108);
+      headPivot.add(ponyPivot);
+      const tie = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.008, 8, 14), accentMat);
+      tie.rotation.x = Math.PI * 0.35; ponyPivot.add(tie);
+      const upperTail = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.032, 0.125, 12), hairMat);
+      upperTail.position.set(0, -0.052, 0.028); upperTail.rotation.x = 0.46; ponyPivot.add(upperTail);
+      ponyMid = new THREE.Group(); ponyMid.position.set(0, -0.105, 0.056); ponyPivot.add(ponyMid);
+      const lowerTail = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.16, 12), hairMat);
+      lowerTail.position.set(0, -0.070, 0.020); lowerTail.rotation.x = Math.PI + 0.20; ponyMid.add(lowerTail);
+    } else if (hStyle === 'bob') {
+      // Open-front curtain bob (gap at -Z so face is 100% clear)
+      const bobShell = new THREE.Mesh(new THREE.CylinderGeometry(0.106, 0.118, 0.145, 24, 1, true, -Math.PI * 0.62, Math.PI * 1.24), hairMat);
+      bobShell.position.set(0, 0.142, 0.014);
+      headPivot.add(bobShell);
+      const bangTop = new THREE.Mesh(new THREE.SphereGeometry(0.064, 14, 10), hairMat);
+      bangTop.scale.set(1.22, 0.42, 0.58);
+      bangTop.position.set(0, 0.244, -0.046);
+      headPivot.add(bangTop);
+    } else if (hStyle === 'bun') {
+      const bun = new THREE.Mesh(new THREE.SphereGeometry(0.048, 16, 12), hairMat);
+      bun.position.set(0, 0.268, 0.068); headPivot.add(bun);
+      const bunBand = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.007, 8, 16), accentMat);
+      bunBand.rotation.x = Math.PI * 0.42; bunBand.position.set(0, 0.252, 0.058); headPivot.add(bunBand);
+    } else if (hStyle === 'curly') {
+      const curlPts = [
+        [0, 0.278, -0.034, 0.036], [-0.046, 0.268, -0.028, 0.034], [0.046, 0.268, -0.028, 0.034],
+        [-0.076, 0.244, 0.018, 0.036], [0.076, 0.244, 0.018, 0.036],
+        [0, 0.288, 0.020, 0.040], [-0.048, 0.266, 0.068, 0.038], [0.048, 0.266, 0.068, 0.038]
+      ];
+      curlPts.forEach(([cx, cy, cz, cr]) => {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(cr, 10, 8), hairMat);
+        puff.position.set(cx, cy, cz); headPivot.add(puff);
+      });
+    } else if (hStyle === 'undercut') {
+      // Swept-back athletic undercut volume strictly on crown top
+      const slick = new THREE.Mesh(new THREE.SphereGeometry(0.074, 16, 12), hairMat);
+      slick.scale.set(0.95, 0.56, 1.32);
+      slick.position.set(0, 0.264, 0.004);
+      slick.rotation.x = 0.16;
+      headPivot.add(slick);
+    } else if (hStyle === 'parted') {
+      const sweep = new THREE.Mesh(new THREE.SphereGeometry(0.056, 14, 10), hairMat);
+      sweep.scale.set(1.25, 0.48, 0.72);
+      sweep.position.set(0.022, 0.254, -0.038);
+      sweep.rotation.z = -0.18; sweep.rotation.y = 0.14;
+      headPivot.add(sweep);
+    } else if (hStyle === 'short') {
+      // Clean athletic quiff strictly above forehead hairline (y=0.256)
+      const quiff = new THREE.Mesh(new THREE.SphereGeometry(0.052, 14, 10), hairMat);
+      quiff.scale.set(1.18, 0.48, 0.76);
+      quiff.position.set(0, 0.256, -0.038);
+      quiff.rotation.x = -0.15;
+      headPivot.add(quiff);
+    } // 'buzz' uses the sleek fitted crown cap cleanly!
+
+    // 3D Accessories (Fitted cleanly to R=0.104 head)
+    if (cfg.acc === 'headband') {
+      const hb = new THREE.Mesh(new THREE.TorusGeometry(0.102, 0.012, 10, 24), accentMat);
+      hb.rotation.x = Math.PI / 2 + 0.14;
+      hb.scale.set(0.94, 1.02, 1);
+      hb.position.set(0, 0.222, 0.004);
+      headPivot.add(hb);
+    } else if (cfg.acc === 'glasses') {
+      const gMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.78, roughness: 0.2 });
+      const lensGlassMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.24, roughness: 0.1, metalness: 0.4 });
+      [-1, 1].forEach(side => {
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.021, 0.0034, 8, 18), gMat);
+        rim.position.set(side * 0.035, 0.184, -0.104); headPivot.add(rim);
+        const lens = new THREE.Mesh(new THREE.CircleGeometry(0.019, 16), lensGlassMat);
+        lens.position.set(side * 0.035, 0.184, -0.103); lens.rotation.y = Math.PI; headPivot.add(lens);
+        const temple = new THREE.Mesh(new THREE.BoxGeometry(0.0035, 0.0045, 0.102), gMat);
+        temple.position.set(side * 0.060, 0.184, -0.052); temple.rotation.y = side * 0.22; headPivot.add(temple);
+      });
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.0035, 0.0035), gMat);
+      bridge.position.set(0, 0.186, -0.106); headPivot.add(bridge);
+    } else if (cfg.acc === 'tape') {
+      const tape = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.006, 0.004), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.8 }));
+      tape.position.set(0, 0.164, -0.102); headPivot.add(tape);
+    }
+
+    // ---- SCULPTED ARTICULATED ARMS & DETAILED HANDS ----
+    function makeArm(side, isRacketHand) {
+      const shoulder = new THREE.Group();
+      shoulder.position.set(side * (isFem ? 0.186 : 0.218), 0.46, 0);
+      torsoPivot.add(shoulder);
+
+      const deltoid = new THREE.Mesh(new THREE.SphereGeometry(0.052, 16, 12), jerseySolidMat);
+      deltoid.scale.set(1.0, 1.08, 0.96); shoulder.add(deltoid);
+
+      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.049, 0.044, 0.115, 16), jerseySolidMat);
+      sleeve.position.y = -0.055; sleeve.castShadow = true; shoulder.add(sleeve);
+      const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.0055, 8, 16), accentMat);
+      cuff.rotation.x = Math.PI / 2; cuff.position.y = -0.112; shoulder.add(cuff);
+
+      shoulder.add(makeSculptedLimb(0.042, 0.039, 0.033, 0.285, skinMat, 18));
+
+      const elbow = new THREE.Group(); elbow.position.y = -0.285; shoulder.add(elbow);
+      elbow.add(new THREE.Mesh(new THREE.SphereGeometry(0.033, 12, 10), skinMat));
+      elbow.add(makeSculptedLimb(0.035, 0.032, 0.024, 0.260, skinMat, 18));
+
+      const wrist = new THREE.Group(); wrist.position.y = -0.260; elbow.add(wrist);
+
+      const wb = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.026, 0.052, 14), accentMat);
+      wb.position.y = 0.026; wrist.add(wb);
+
+      // Detailed Sculpted Hand (palm + thumb + 3 articulated finger blocks)
+      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.064, 0.022), skinMat);
+      palm.position.set(0, -0.030, 0); wrist.add(palm);
+      const thumb = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.009, 0.036, 8), skinMat);
+      thumb.position.set(-side * 0.024, -0.030, -0.011); thumb.rotation.z = side * 0.52; wrist.add(thumb);
+      for (let fi = -1; fi <= 1; fi++) {
+        const finger = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.0075, isRacketHand ? 0.032 : 0.044, 8), skinMat);
+        finger.position.set(fi * 0.014, isRacketHand ? -0.062 : -0.072, isRacketHand ? -0.010 : 0);
+        if (isRacketHand) finger.rotation.x = 0.65;
+        wrist.add(finger);
+      }
+
+      return { shoulder, elbow, wrist };
+    }
+
+    const leftArm = makeArm(-1, handSign === -1), rightArm = makeArm(1, handSign === 1);
+    const racketArm = handSign === 1 ? rightArm : leftArm;
+    const freeArm = handSign === 1 ? leftArm : rightArm;
+
+    // ---- PRO CARBON ISOMETRIC BADMINTON RACKET ----
+    const racket = new THREE.Group();
+    racket.position.set(0, -0.055, -0.01);
+    racket.rotation.x = Math.PI * 0.44;
+    racketArm.wrist.add(racket);
+
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.015, 0.17, 12), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.75 }));
+    grip.position.y = -0.04; racket.add(grip);
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.0125, 0.042, 10), new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4 }));
+    cone.position.y = -0.145; racket.add(cone);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0052, 0.0062, 0.32, 10), new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.75, roughness: 0.22 }));
+    shaft.position.y = -0.325; racket.add(shaft);
+    const tJoint = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.022, 0.013), new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.6, roughness: 0.3 }));
+    tJoint.position.y = -0.485; racket.add(tJoint);
+
+    const frame = new THREE.Mesh(new THREE.TorusGeometry(0.130, 0.009, 10, 28), new THREE.MeshStandardMaterial({ color: cfg.racketColor || cfg.accent || '#e4ff47', metalness: 0.55, roughness: 0.22 }));
+    frame.scale.set(0.84, 1.18, 1); frame.position.y = -0.635; racket.add(frame);
+    const strings = new THREE.Mesh(
+      new THREE.CircleGeometry(0.124, 24),
+      new THREE.MeshBasicMaterial({ map: getRacketStringTex(), transparent: true, opacity: 0.9, side: THREE.DoubleSide })
+    );
+    strings.scale.set(0.84, 1.18, 1); strings.position.y = -0.635; racket.add(strings);
+
+    // ---- SCULPTED ARTICULATED LEGS & REALISTIC PRO COURT SHOES ----
+    function makeLeg(side) {
+      const hip = new THREE.Group();
+      hip.position.set(side * (isFem ? 0.088 : 0.098), -0.04, 0);
+      pelvis.add(hip);
+
+      if (!isFem) {
+        const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.063, 0.215, 18), shortsMat);
+        sh.position.y = -0.105; sh.castShadow = true; hip.add(sh);
+        const sideStripe = new THREE.Mesh(new THREE.BoxGeometry(0.013, 0.195, 0.024), accentMat);
+        sideStripe.position.set(side * 0.066, -0.105, 0); hip.add(sideStripe);
+      }
+
+      hip.add(makeSculptedLimb(isFem ? 0.062 : 0.067, isFem ? 0.056 : 0.061, 0.044, 0.45, skinMat, 18));
+
+      const knee = new THREE.Group(); knee.position.y = -0.45; hip.add(knee);
+      knee.add(new THREE.Mesh(new THREE.SphereGeometry(0.043, 12, 10), skinMat));
+      knee.add(makeSculptedLimb(0.044, 0.048, 0.031, 0.32, skinMat, 18));
+
+      // Ribbed Mid-Calf Badminton Socks
+      const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.032, 0.145, 16), sockMat);
+      sock.position.y = -0.365; knee.add(sock);
+      const sockStripe1 = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.0030, 6, 16), accentMat);
+      sockStripe1.rotation.x = Math.PI / 2; sockStripe1.position.y = -0.312; knee.add(sockStripe1);
+      const sockStripe2 = new THREE.Mesh(new THREE.TorusGeometry(0.0345, 0.0026, 6, 16), shortsMat);
+      sockStripe2.rotation.x = Math.PI / 2; sockStripe2.position.y = -0.326; knee.add(sockStripe2);
+
+      // Detailed Pro Badminton Shoe (Heel Stabilizer + Upper + 3D Shoelaces + Midsole + Gum Outsole)
+      const foot = new THREE.Group(); foot.position.y = -0.44; knee.add(foot);
+
+      const heel = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), shoeMat);
+      heel.scale.set(0.95, 0.78, 1.05); heel.position.set(0, -0.014, 0.025); heel.castShadow = true; foot.add(heel);
+
+      const midfoot = new THREE.Mesh(new THREE.CylinderGeometry(0.041, 0.045, 0.138, 14), shoeMat);
+      midfoot.rotation.x = Math.PI / 2; midfoot.scale.set(1.02, 1, 0.68);
+      midfoot.position.set(0, -0.020, -0.042); midfoot.castShadow = true; foot.add(midfoot);
+
+      const toeBox = new THREE.Mesh(new THREE.SphereGeometry(0.043, 12, 10), shoeMat);
+      toeBox.scale.set(1.02, 0.60, 1.12); toeBox.position.set(0, -0.026, -0.105); toeBox.castShadow = true; foot.add(toeBox);
+
+      // 3D Shoelaces across instep
+      for (let li = 0; li < 3; li++) {
+        const lace = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.005, 0.008), laceMat);
+        lace.position.set(0, 0.006 - li * 0.004, -0.028 - li * 0.022);
+        foot.add(lace);
+      }
+
+      const shoeStripe = new THREE.Mesh(new THREE.BoxGeometry(0.090, 0.015, 0.085), shoeTrimMat);
+      shoeStripe.position.set(0, -0.016, -0.038); foot.add(shoeStripe);
+
+      const midsole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.047, 0.215, 14), midsoleMat);
+      midsole.rotation.x = Math.PI / 2; midsole.scale.set(1.06, 1, 0.36);
+      midsole.position.set(0, -0.042, -0.042); foot.add(midsole);
+
+      const outsole = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.048, 0.222, 14), soleMat);
+      outsole.rotation.x = Math.PI / 2; outsole.scale.set(1.08, 1, 0.22);
+      outsole.position.set(0, -0.054, -0.042); foot.add(outsole);
+
+      return { hip, knee, foot };
+    }
+
+    const leftLeg = makeLeg(-1), rightLeg = makeLeg(1);
+    root.userData = { pelvis, torsoPivot, headPivot, ponyPivot, ponyMid, racketArm, freeArm, leftLeg, rightLeg, footRing, handSign };
+    scene.add(root);
+    return root;
+  }
+
+  let p1Mesh = null, p2Mesh = null;
+  function getP1Cfg() {
+    return state.mode === 'spectate' ? state.spectateP1 : {
+      name: profile.name, gender: profile.gender, country: profile.nat,
+      skin: profile.skin, eyes: profile.eyes, eyeColor: profile.eyeColor || '#231812', mouth: profile.mouth, facial: profile.facial || 'none',
+      hairStyle: profile.hairStyle, hair: profile.hair, acc: profile.acc,
+      jersey: profile.jersey, accent: profile.accent, shorts: profile.shorts, pattern: profile.pattern,
+      shoeColor: profile.shoeColor || '#f8fafc', racketColor: profile.racketColor || profile.accent,
+      height: (profile.gender === 'female' ? 0.96 : 1.01) * (parseFloat(profile.bodyScale) || 1.0), leftHanded: !!profile.leftHanded
+    };
+  }
+  function getP2Cfg() { return state.mode === 'spectate' ? state.spectateP2 : state.rival; }
+
+  function rebuildCharacterMeshes() {
+    if (p1Mesh) scene.remove(p1Mesh);
+    if (p2Mesh) scene.remove(p2Mesh);
+    const c1 = getP1Cfg(), c2 = getP2Cfg();
+    p1Mesh = buildSculptedCharacter(c1);
+    p2Mesh = buildSculptedCharacter(c2);
+    p2Mesh.rotation.y = Math.PI;
+    drawPortraitAvatar(document.getElementById('hud-av-p1'), c1);
+    drawPortraitAvatar(document.getElementById('hud-av-p2'), c2);
+    drawPortraitAvatar(document.getElementById('home-avatar'), c1);
+    drawPortraitAvatar(document.getElementById('ed-avatar'), c1);
+  }
+
+  // Shuttlecock + Markers
+  const shuttleGroup = new THREE.Group();
+  shuttleGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.044, 12, 12), new THREE.MeshLambertMaterial({ color: 0xffffff })));
+  const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.082, 0.135, 12, 1, true), new THREE.MeshLambertMaterial({ color: 0xf8fafc, side: THREE.DoubleSide }));
+  skirt.position.y = 0.078; skirt.rotation.x = Math.PI; shuttleGroup.add(skirt);
+  scene.add(shuttleGroup);
+
+  const shuttleShadow = new THREE.Mesh(new THREE.CircleGeometry(0.13, 16), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.42 }));
+  shuttleShadow.rotation.x = -Math.PI / 2; shuttleShadow.position.y = 0.016; scene.add(shuttleShadow);
+
+  const incomingMarker = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.37, 28), new THREE.MeshBasicMaterial({ color: 0xe4ff47, transparent: true, opacity: 0.72, side: THREE.DoubleSide }));
+  incomingMarker.rotation.x = -Math.PI / 2; incomingMarker.position.y = 0.019; incomingMarker.visible = false; scene.add(incomingMarker);
+
+  const aimReticle = new THREE.Group();
+  const aimOuter = new THREE.Mesh(new THREE.RingGeometry(0.30, 0.40, 28), new THREE.MeshBasicMaterial({ color: 0xe4ff47, transparent: true, opacity: 0.88, side: THREE.DoubleSide }));
+  aimOuter.rotation.x = -Math.PI / 2;
+  const aimDot = new THREE.Mesh(new THREE.CircleGeometry(0.10, 14), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.92 }));
+  aimDot.rotation.x = -Math.PI / 2;
+  aimReticle.add(aimOuter); aimReticle.add(aimDot); aimReticle.position.y = 0.024; aimReticle.visible = false; scene.add(aimReticle);
+
+  const targetZoneMesh = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.35, 32), new THREE.MeshBasicMaterial({ color: 0x3ef2a4, transparent: true, opacity: 0.7, side: THREE.DoubleSide }));
+  targetZoneMesh.rotation.x = -Math.PI / 2; targetZoneMesh.position.y = 0.02; targetZoneMesh.visible = false; scene.add(targetZoneMesh);
+
+  const TRAIL_LEN = 18;
+  const trailPositions = new Float32Array(TRAIL_LEN * 3);
+  const trailGeo = new THREE.BufferGeometry();
+  trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
+  scene.add(new THREE.Line(trailGeo, new THREE.LineBasicMaterial({ color: 0xe4ff47, transparent: true, opacity: 0.55 })));
+
+  /* =========================================================
+     8. SPRING-DAMPER FOOTWORK PHYSICS & GAME STATE
+     ========================================================= */
+  const DRAG_K = 0.24, GRAVITY = 9.8;
+  const keys = {};
+  const joy = { active: false, id: null, dx: 0, dy: 0 };
+  const touchAct = { active: false, id: null, kind: null, type: null, startX: 0, startY: 0, swipeX: 0, swipeY: 0, btnEl: null };
+  let mobileShiftToggle = false, lastSpaceTap = 0;
+
+  function makePlayerState(isP1) {
+    return {
+      x: 0, z: isP1 ? 3.4 : -3.4, y: 0,
+      vx: 0, vz: 0, ax: 0, az: 0, moveSpeed: 0, runPhase: 0,
+      // Spring-damper physics state for organic leaning & landing absorption!
+      leanX: 0, leanZ: 0, leanVx: 0, leanVz: 0, crouch: 0, crouchV: 0, bodyYaw: 0,
+      momentum: 0, chargeKey: null, chargeTime: 0, chargeShift: false,
+      queuedShot: null, swingAnim: 0, swingType: 'clear', swingSide: 1,
+      serveStance: 'bh_short', splitStepTimer: 0, lungeTimer: 0, diveTimer: 0, jumpTimer: 0,
+      strokePrep: 'idle', aiTargetX: 0, aiTargetZ: isP1 ? 3.2 : -3.2, aiDelay: 0, aiDecided: false
+    };
+  }
+
+  const state = {
+    mode: 'attract', // attract | editor | rival | practice | drill | ranked | spectate
+    paused: true,
+    camMode: 0, slowMo: false, replaying: false, replayIdx: 0,
+    editorYaw: Math.PI, // face camera in editor
+    lastRallyFrames: [], currentRallyFrames: [],
+    rival: BEGINNER_M[0], spectateP1: MEN_TOP10[0], spectateP2: MEN_TOP10[1],
+    practiceType: 'steady', drill: null, drillProgress: 0, drillAttempts: 0, windX: 0,
+    match: {
+      p1Pts: 0, p2Pts: 0, p1Games: 0, p2Games: 0, targetPts: 11, bestOf: 1, server: 1,
+      rallyCount: 0, bestRally: 0, maxSpeed: 0, hawkEyeP1: 2, phase: 'serve', phaseTimer: 0, pendingCall: null,
+      stats: { p1Win: 0, p1UE: 0, p2Win: 0, p2UE: 0 }
+    },
+    shuttle: { x: 0, y: 1.25, z: 2.6, vx: 0, vy: 0, vz: 0, active: false, hitBy: 1, shotType: 'clear', speedKmh: 0, targetX: 0, targetZ: -4, netClipped: false },
+    p1: makePlayerState(true), p2: makePlayerState(false),
+    crowdMood: 60, crowdTimer: 0
+  };
+
+  function syncControlPhaseUI() {
+    const isP1Serve = (state.match.phase === 'serve' && state.match.server === 1 && state.mode !== 'spectate' && state.mode !== 'attract' && state.mode !== 'practice' && state.mode !== 'drill');
+    document.getElementById('serve-pad').classList.toggle('hidden', !isP1Serve);
+    document.getElementById('rally-pad').classList.toggle('hidden', isP1Serve);
+    document.getElementById('rally-sub').style.display = isP1Serve ? 'none' : 'flex';
+    document.getElementById('control-phase-badge').textContent = isP1Serve ? '发球 · 滑屏控落点' : '回合 · 滑屏瞄准';
+  }
+
+  function launchShuttle(fromPlayer, targetX, targetZ, flightTime, speedMul, shotType, isSmash) {
+    const s = state.shuttle;
+    const E = (1 - Math.exp(-DRAG_K * flightTime)) / DRAG_K;
+    const tx = targetX + state.windX * flightTime * 0.30, tz = targetZ;
+    s.vx = (tx - s.x) / E; s.vz = (tz - s.z) / E;
+    s.vy = ((0.05 - s.y + (GRAVITY / DRAG_K) * flightTime) / E) - (GRAVITY / DRAG_K);
+    s.active = true; s.hitBy = fromPlayer; s.shotType = shotType; s.targetX = tx; s.targetZ = tz; s.netClipped = false;
+
+    const rcv = fromPlayer === 1 ? state.p2 : state.p1;
+    rcv.splitStepTimer = 0.22; rcv.crouchV = 2.6; // Physics knee absorption on split-step!
+
+    const launchMs = Math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz);
+    const kmh = Math.round(Math.min(445, Math.max(76, launchMs * 11.6 * speedMul)));
+    s.speedKmh = kmh; if (kmh > state.match.maxSpeed) state.match.maxSpeed = kmh;
+    document.getElementById('hud-speed').textContent = kmh;
+
+    AudioSys.playHit(Math.min(1, kmh / 380), isSmash);
+    state.match.rallyCount++; if (state.match.rallyCount > state.match.bestRally) state.match.bestRally = state.match.rallyCount;
+    document.getElementById('hud-rally').textContent = state.match.rallyCount;
+  }
+
+  function executeServe(playerNum, serveType, aimX, aimZ) {
+    const p = playerNum === 1 ? state.p1 : state.p2;
+    const isP1 = playerNum === 1, dirZ = isP1 ? -1 : 1;
+    const diagX = p.x >= 0 ? -1.25 : 1.25;
+    let tx = Math.max(-2.45, Math.min(2.45, diagX + aimX * 0.95));
+    let tz = dirZ * 2.35, ft = 0.9, spdMul = 0.8, label = '反手小球';
+
+    if (serveType === 'bh_short') { tz = dirZ * (2.25 + aimZ * 0.35); ft = 0.86; spdMul = 0.72; label = '反手发小球'; }
+    else if (serveType === 'bh_flick') { tz = dirZ * (5.95 + aimZ * 0.45); ft = 1.02; spdMul = 1.18; label = '反手偷发后场'; }
+    else if (serveType === 'fh_short') { tz = dirZ * (2.35 + aimZ * 0.40); ft = 0.92; spdMul = 0.76; label = '正手发小球'; }
+    else { tz = dirZ * (6.15 + aimZ * 0.35); ft = 1.48; spdMul = 1.02; label = '正手发高远大球'; }
+
+    p.serveStance = serveType; p.swingType = serveType;
+    p.swingSide = serveType.startsWith('bh') ? -1 : 1; p.swingAnim = 0.35; p.strokePrep = 'idle';
+    state.match.phase = 'rally'; state.currentRallyFrames = [];
+    if (isP1) state.p2.aiDecided = false; else state.p1.aiDecided = false;
+    syncControlPhaseUI();
+    if (isP1 && state.mode !== 'spectate') showToast(label);
+    launchShuttle(playerNum, tx, tz, ft, spdMul, 'serve', false);
+  }
+
+  function computeRallyTarget(isP1, shotKey, weight, modified, aimX, aimZ) {
+    const dirZ = isP1 ? -1 : 1;
+    let tx = aimX !== 0 ? Math.max(-2.45, Math.min(2.45, aimX * 2.38)) : (state.shuttle.x > 0 ? -1.45 : 1.45);
+    let tz = dirZ * 4.6;
+    if (shotKey === 'clear') tz = dirZ * (modified ? 6.15 : (5.45 + weight * 0.95) + aimZ * 0.55);
+    else if (shotKey === 'smash') tz = dirZ * (modified ? (3.0 + weight * 1.4) : (3.4 + weight * 1.5)) + aimZ * 0.65;
+    else if (shotKey === 'drop') { tz = dirZ * (modified ? 1.38 : (1.72 + (1 - weight) * 0.78) + aimZ * 0.45); if (modified) tx = -tx * 0.92; }
+    else if (shotKey === 'net') {
+      const p = isP1 ? state.p1 : state.p2;
+      tz = Math.abs(p.z) < 3.25 ? dirZ * (modified ? 0.88 : 1.32) : dirZ * 5.85;
+    }
+    return { tx: Math.max(-2.5, Math.min(2.5, tx)), tz: Math.max(-6.5, Math.min(6.5, tz)) };
+  }
+
+  function executeRallyShot(playerNum, shotKey, chargeTime, useShift, aimX, aimZ) {
+    const p = playerNum === 1 ? state.p1 : state.p2, s = state.shuttle, isP1 = playerNum === 1;
+    const isManual = (profile.timing === 'manual' && isP1) || (state.mode === 'ranked' && isP1);
+    const reach = p.diveTimer > 0 ? 2.85 : (p.lungeTimer > 0 ? 2.45 : (isManual ? 1.7 : 2.25));
+    if (Math.hypot(s.x - p.x, s.z - p.z) > reach) return false;
+
+    let modified = false;
+    const needMom = (useShift && shotKey === 'smash') ? 2 : (useShift ? 1 : 0);
+    if (useShift) {
+      if (p.momentum >= needMom) { p.momentum = Math.max(0, p.momentum - needMom); modified = true; }
+      else if (isP1 && state.mode !== 'spectate') showToast('气势不足');
+    }
+    if (isP1 && mobileShiftToggle) { mobileShiftToggle = false; document.getElementById('m-shift').classList.remove('active'); }
+    if (!modified) p.momentum = Math.min(3, p.momentum + 0.45);
+
+    const weight = Math.min(1, Math.max(0.28, chargeTime / 0.36));
+    const base = computeRallyTarget(isP1, shotKey, weight, modified, aimX, aimZ);
+    let tx = base.tx, tz = base.tz, ft = 1.18, spdMul = 1.0, isSmash = false;
+
+    if (shotKey === 'clear') { ft = modified ? 0.88 : (1.36 + weight * 0.2); spdMul = modified ? 1.32 : 1.02; }
+    else if (shotKey === 'smash') {
+      isSmash = true;
+      if (modified) { p.jumpTimer = 0.48; s.y = Math.max(s.y, 2.75); ft = 0.48; spdMul = 1.66; }
+      else { const hi = s.y > 1.6; ft = hi ? 0.56 : 0.68; spdMul = hi ? 1.44 : 1.24; }
+    } else if (shotKey === 'drop') { ft = modified ? 0.76 : 0.90; spdMul = modified ? 0.96 : 0.82; }
+    else if (shotKey === 'net') { const near = Math.abs(p.z) < 3.25; ft = near ? (modified ? 0.70 : 0.78) : 1.46; spdMul = near ? 0.62 : 0.96; }
+
+    const sc = isManual ? 0.45 : 0.24;
+    tx += (Math.random() - 0.5) * sc; tz += (Math.random() - 0.5) * sc;
+
+    const hs = (isP1 ? p1Mesh : p2Mesh).userData.handSign;
+    p.swingSide = ((s.x - p.x) * (isP1 ? 1 : -1) * hs) >= -0.15 ? 1 : -1;
+    p.swingType = isSmash ? 'smash' : shotKey; p.swingAnim = 0.42; p.strokePrep = 'idle'; p.queuedShot = null;
+    if (isP1) state.p2.aiDecided = false; else state.p1.aiDecided = false;
+
+    launchShuttle(playerNum, tx, tz, ft, spdMul, shotKey, isSmash);
+    if (state.mode === 'drill' && isP1 && state.drill) checkDrillShot(tx, tz, s.speedKmh);
+    else if (state.mode === 'practice' && isP1) {
+      state.drillAttempts++; if (Math.abs(tx) <= 2.59 && tz <= -0.2 && tz >= -6.7) state.drillProgress++; updatePracticeHUD();
+    }
+    return true;
+  }
+
+  function checkDrillShot(tx, tz, kmh) {
+    const d = state.drill; state.drillAttempts++;
+    const hit = d.zone ? (Math.hypot(tx - d.zone.x, tz - d.zone.z) <= d.zone.r && (!d.minSpeed || kmh >= d.minSpeed)) : (Math.abs(tx) <= 2.59 && tz <= -0.1 && tz >= -6.7);
+    if (hit) {
+      state.drillProgress++; showCallout(`命中 (${state.drillProgress}/${d.target})`, d.minSpeed ? `${kmh} km/h` : '');
+      if (state.drillProgress >= d.target) {
+        if (!profile.clearedDrills.includes(d.id)) { profile.clearedDrills.push(d.id); saveProfile(); }
+        AudioSys.playClap(); showCallout('特训通关', d.name); setTimeout(() => openHome('practice'), 1400);
+      }
+    }
+    updatePracticeHUD();
+  }
+  function updatePracticeHUD() {
+    const el = document.getElementById('practice-extra');
+    if (state.mode === 'practice' || state.mode === 'drill') {
+      el.style.display = 'inline'; document.getElementById('hud-targets').textContent = `${state.drillProgress}/${state.mode === 'drill' ? state.drill.target : state.drillAttempts}`;
+    } else el.style.display = 'none';
+  }
+
+  /* =========================================================
+     9. PHYSICS-DRIVEN FOOTWORK ENGINE (INERTIA + SPRING-DAMPER)
+     ========================================================= */
+  function integrateFootworkPhysics(p, targetVx, targetVz, dt) {
+    // Real acceleration, inertia & traction instead of instant velocity snapping!
+    const accelRate = (Math.hypot(targetVx, targetVz) > 0.1) ? 14.5 : 10.5;
+    const prevVx = p.vx, prevVz = p.vz;
+    p.vx += (targetVx - p.vx) * Math.min(1, accelRate * dt);
+    p.vz += (targetVz - p.vz) * Math.min(1, accelRate * dt);
+    p.ax = (p.vx - prevVx) / Math.max(0.008, dt);
+    p.az = (p.vz - prevVz) / Math.max(0.008, dt);
+
+    p.x += p.vx * dt; p.z += p.vz * dt;
+    p.moveSpeed = Math.hypot(p.vx, p.vz);
+
+    // Spring-damper torso banking into acceleration & velocity!
+    const wantLeanX = Math.max(-0.42, Math.min(0.42, -p.vx * 0.055 - p.ax * 0.012));
+    const wantLeanZ = Math.max(-0.38, Math.min(0.38, p.vz * 0.045 + p.az * 0.010));
+    const kSpring = 42, damping = 8.5;
+    p.leanVx += ((wantLeanX - p.leanX) * kSpring - p.leanVx * damping) * dt;
+    p.leanVz += ((wantLeanZ - p.leanZ) * kSpring - p.leanVz * damping) * dt;
+    p.leanX += p.leanVx * dt; p.leanZ += p.leanVz * dt;
+
+    // Knee crouch spring absorption on braking / split-step / landing
+    const brakeForce = Math.max(0, -(p.vx * p.ax + p.vz * p.az) * 0.006);
+    p.crouchV += ((-p.crouch * 55 + brakeForce * 14) - p.crouchV * 9.5) * dt;
+    p.crouch = Math.max(-0.08, Math.min(0.24, p.crouch + p.crouchV * dt));
+  }
+
+  function updateHumanPlayer(dt) {
+    const p = state.p1;
+    let mx = 0, mz = 0;
+    if (joy.active) { mx = joy.dx; mz = joy.dy; }
+    else {
+      mx = ((keys['KeyD'] || keys['ArrowRight']) ? 1 : 0) - ((keys['KeyA'] || keys['ArrowLeft']) ? 1 : 0);
+      mz = ((keys['KeyS'] || keys['ArrowDown']) ? 1 : 0) - ((keys['KeyW'] || keys['ArrowUp']) ? 1 : 0);
+    }
+    const len = Math.hypot(mx, mz);
+    const maxSpd = p.diveTimer > 0 ? 7.8 : (p.lungeTimer > 0 ? 7.0 : 5.85);
+    let tvx = 0, tvz = 0;
+    if (len > 0.05 && state.match.phase !== 'serve') {
+      tvx = (mx / Math.max(1, len)) * maxSpd;
+      tvz = (mz / Math.max(1, len)) * maxSpd;
+    }
+
+    const s = state.shuttle;
+    if (s.active && s.hitBy === 2 && state.mode !== 'ranked' && profile.timing === 'assisted') {
+      const tx = Math.max(-2.7, Math.min(2.7, s.targetX)), tz = Math.max(0.6, Math.min(6.6, s.targetZ));
+      const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz);
+      if ((p.chargeKey || p.queuedShot || (len < 0.08 && d < 2.6)) && d > 0.25) {
+        const sp = (p.chargeKey || p.queuedShot) ? 4.6 : 3.1;
+        tvx += (dx / d) * sp * (len < 0.08 ? 1 : 0.45);
+        tvz += (dz / d) * sp * (len < 0.08 ? 1 : 0.45);
+      }
+      if (p.queuedShot) {
+        p.queuedShot.timer -= dt;
+        if (s.z > -0.2 && Math.hypot(s.x - p.x, s.z - p.z) < 2.18 && s.y < 2.45 && s.y > 0.35) {
+          executeRallyShot(1, p.queuedShot.type, p.queuedShot.charge, p.queuedShot.shift, p.queuedShot.aimX, p.queuedShot.aimZ);
+        } else if (p.queuedShot.timer <= 0) { p.queuedShot = null; p.strokePrep = 'idle'; }
+      }
+      if (p.chargeKey && s.z > 0.1 && s.vy < 0 && s.y < 1.38 && Math.hypot(s.x - p.x, s.z - p.z) < 2.18) {
+        executeRallyShot(1, p.chargeKey, p.chargeTime, p.chargeShift, touchAct.active ? touchAct.swipeX : 0, touchAct.active ? touchAct.swipeY : 0);
+        p.chargeKey = null; p.chargeTime = 0; if (touchAct.btnEl) touchAct.btnEl.classList.remove('holding', 'mod');
+      }
+    }
+
+    integrateFootworkPhysics(p, tvx, tvz, dt);
+    p.x = Math.max(-3.3, Math.min(3.3, p.x)); p.z = Math.max(0.45, Math.min(7.1, p.z));
+    if (p.chargeKey) p.chargeTime += dt;
+  }
+
+  function updateAI(playerNum, bot, dt) {
+    const p = playerNum === 1 ? state.p1 : state.p2, opp = playerNum === 1 ? state.p2 : state.p1;
+    const s = state.shuttle, isP1 = playerNum === 1;
+    const mySide = isP1 ? (s.z > 0) : (s.z < 0), incoming = s.active && (s.hitBy !== playerNum);
+
+    if ((state.mode === 'practice' || state.mode === 'drill') && playerNum === 2) {
+      integrateFootworkPhysics(p, (0 - p.x) * 4, (-4.6 - p.z) * 4, dt);
+      if (!s.active && state.match.phaseTimer <= 0) feedFromMachine();
+      else if (incoming && s.z < -0.5 && s.y < 2.25 && Math.hypot(s.x - p.x, s.z - p.z) < 2.8) feedFromMachine();
+      return;
+    }
+
+    if (state.match.phase === 'serve' && state.match.server === playerNum) {
+      integrateFootworkPhysics(p, 0, 0, dt); p.aiDelay -= dt;
+      if (p.aiDelay <= 0) {
+        const ts = ['bh_short', 'bh_flick', 'fh_short', 'fh_high'];
+        executeServe(playerNum, ts[Math.floor(Math.random() * ts.length)], (Math.random() - 0.5) * 0.9, 0);
+      }
+      return;
+    }
+
+    let tvx = 0, tvz = 0;
+    if (incoming) {
+      if (!p.aiDecided) {
+        p.aiTargetX = Math.max(-2.65, Math.min(2.65, s.targetX));
+        p.aiTargetZ = isP1 ? Math.max(0.6, Math.min(6.5, s.targetZ)) : Math.min(-0.6, Math.max(-6.5, s.targetZ));
+        p.aiDecided = true; p.aiDelay = bot.reaction * (0.75 + Math.random() * 0.55);
+      }
+      if (p.aiDelay > 0) p.aiDelay -= dt;
+      else {
+        const dx = p.aiTargetX - p.x, dz = p.aiTargetZ - p.z, d = Math.hypot(dx, dz);
+        if (d > 0.16) { tvx = (dx / d) * bot.speed; tvz = (dz / d) * bot.speed; }
+        const sDist = Math.hypot(s.x - p.x, s.z - p.z);
+        if (sDist < 2.5 && mySide) p.strokePrep = s.y > 1.8 ? 'smash' : (Math.abs(s.z) < 2.4 ? 'net' : 'clear');
+        if (mySide && sDist < 1.72 && s.y < 2.65 && s.y > 0.35) {
+          let choice = 'clear', useShift = false, roll = Math.random();
+          if (s.y > 1.75 && roll < bot.smashFreq) { choice = 'smash'; if (p.momentum >= 2 && Math.random() < 0.5) useShift = true; }
+          else if (Math.abs(s.z) < 2.5 && roll < 0.52) { choice = 'net'; if (p.momentum >= 1 && Math.random() < bot.deception) useShift = true; }
+          else if (roll < bot.smashFreq + bot.deception) { choice = 'drop'; if (p.momentum >= 1 && Math.random() < 0.6) useShift = true; }
+          const aimX = opp.x > 0 ? -0.85 : 0.85;
+          executeRallyShot(playerNum, choice, 0.32, useShift, Math.random() < (1 - bot.accuracy) ? (Math.random() > 0.5 ? 1.32 : -1.32) : aimX, 0);
+        }
+      }
+    } else {
+      const bz = isP1 ? 3.2 : -3.2, dx = 0 - p.x, dz = bz - p.z, d = Math.hypot(dx, dz);
+      if (d > 0.14) { tvx = (dx / d) * bot.speed * 0.72; tvz = (dz / d) * bot.speed * 0.72; }
+      p.strokePrep = 'idle';
+    }
+    integrateFootworkPhysics(p, tvx, tvz, dt);
+  }
+
+  function feedFromMachine() {
+    const type = state.mode === 'drill' ? state.drill.feed : state.practiceType;
+    const s = state.shuttle; s.x = 0; s.y = 1.65; s.z = -4.2;
+    let tx = (Math.random() - 0.5) * 3.4, tz = 3.6 + (Math.random() - 0.5) * 1.2, ft = 1.34;
+    if (type === 'steady') { tx = (Math.random() - 0.5) * 1.5; tz = 3.8; ft = 1.40; }
+    else if (type === 'corners') { tx = Math.random() > 0.5 ? 2.0 : -2.0; tz = Math.random() > 0.5 ? 5.4 : 1.5; ft = 1.26; }
+    else if (type === 'net') { tx = (Math.random() - 0.5) * 2.5; tz = 1.4; ft = 1.00; }
+    else if (type === 'smash') { tx = (Math.random() - 0.5) * 2.0; tz = 3.8; ft = 1.52; }
+    state.match.phase = 'rally'; syncControlPhaseUI();
+    launchShuttle(2, tx, tz, ft, 0.95, 'clear', false);
+  }
+
+  function stepPhysics(dt) {
+    if (state.mode === 'editor') return;
+    if (state.replaying) {
+      if (state.replayIdx < state.lastRallyFrames.length) {
+        const f = state.lastRallyFrames[Math.floor(state.replayIdx)];
+        if (f) { state.p1.x = f.p1x; state.p1.z = f.p1z; state.p2.x = f.p2x; state.p2.z = f.p2z; state.shuttle.x = f.sx; state.shuttle.y = f.sy; state.shuttle.z = f.sz; }
+        state.replayIdx += dt * 42;
+      } else { state.replaying = false; showToast('回放结束'); }
+      return;
+    }
+
+    if (state.match.phase === 'between') { state.match.phaseTimer -= dt; if (state.match.phaseTimer <= 0) { hideChallengePrompt(); setupServePosition(); } }
+    else if (state.mode === 'practice' || state.mode === 'drill') { if (state.match.phaseTimer > 0) state.match.phaseTimer -= dt; }
+
+    if (state.mode === 'attract' || state.mode === 'spectate') {
+      updateAI(1, state.mode === 'spectate' ? state.spectateP1 : MEN_TOP10[0], dt);
+      updateAI(2, state.mode === 'spectate' ? state.spectateP2 : MEN_TOP10[1], dt);
+    } else {
+      updateHumanPlayer(dt); updateAI(2, state.rival, dt);
+    }
+
+    [state.p1, state.p2].forEach(p => {
+      if (p.moveSpeed > 0.22) p.runPhase += dt * (4.6 + p.moveSpeed * 1.45);
+      if (p.swingAnim > 0) p.swingAnim = Math.max(0, p.swingAnim - dt);
+      if (p.splitStepTimer > 0) p.splitStepTimer = Math.max(0, p.splitStepTimer - dt);
+      if (p.lungeTimer > 0) p.lungeTimer = Math.max(0, p.lungeTimer - dt);
+      if (p.diveTimer > 0) p.diveTimer = Math.max(0, p.diveTimer - dt);
+      if (p.jumpTimer > 0) {
+        p.jumpTimer = Math.max(0, p.jumpTimer - dt);
+        p.y = Math.sin((p.jumpTimer / 0.48) * Math.PI) * 0.94;
+        if (p.jumpTimer === 0) p.crouchV = 3.2; // Landing impact absorption!
+      } else if (p.splitStepTimer > 0) p.y = Math.sin((p.splitStepTimer / 0.22) * Math.PI) * 0.14;
+      else p.y = 0;
+    });
+
+    const s = state.shuttle;
+    if (s.active) {
+      const prevZ = s.z, damp = Math.exp(-DRAG_K * dt);
+      s.vx *= damp; s.vz *= damp; s.vy = (s.vy + GRAVITY / DRAG_K) * damp - GRAVITY / DRAG_K;
+      s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+      if ((prevZ > 0 && s.z <= 0) || (prevZ < 0 && s.z >= 0)) {
+        if (s.y < 1.44) { s.vx *= 0.14; s.vz *= -0.14; s.vy = -1.5; AudioSys.playNetClip(); }
+        else if (s.y < 1.56 && !s.netClipped) { s.netClipped = true; s.vz *= 0.56; s.vy = Math.max(1.25, s.vy * 0.42); AudioSys.playNetClip(); showCallout('擦网滚球', ''); }
+      }
+      if (state.currentRallyFrames.length < 600) state.currentRallyFrames.push({ p1x: state.p1.x, p1z: state.p1.z, p2x: state.p2.x, p2z: state.p2.z, sx: s.x, sy: s.y, sz: s.z });
+      if (s.y <= 0.06) { s.y = 0.06; resolveShuttleLand(); }
+    }
+  }
+
+  /* =========================================================
+     10. PHYSICS-DRIVEN PROCEDURAL SKELETAL ANIMATION
+     ========================================================= */
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  function animatePhysicsRig(mesh, p, isP1, timeSec) {
+    const u = mesh.userData, hs = u.handSign;
+
+    // 360° Spotlight Character Customizer Pose (Upright, relaxed athletic hold, 100% front-aligned)
+    if (state.mode === 'editor' && isP1) {
+      mesh.position.set(0, 0, 2.8);
+      mesh.rotation.y = lerp(mesh.rotation.y, state.editorYaw, 0.16);
+      const br = Math.sin(timeSec * 2.6);
+      u.pelvis.position.y = 0.92 + br * 0.010;
+      u.pelvis.rotation.set(0, 0, 0);
+      u.torsoPivot.rotation.set(-0.04, 0, 0);
+      u.racketArm.shoulder.rotation.set(0.55 + br * 0.04, 0, 0.18 * hs);
+      u.racketArm.elbow.rotation.set(0.95, 0, 0);
+      u.racketArm.wrist.rotation.set(0.06, 0, 0);
+      u.freeArm.shoulder.rotation.set(0.16, 0, -0.14 * hs);
+      u.freeArm.elbow.rotation.set(0.32, 0, 0);
+      u.leftLeg.hip.rotation.set(0.04, 0, -0.05); u.leftLeg.knee.rotation.set(-0.08, 0, 0); u.leftLeg.foot.rotation.set(0.04, 0, 0);
+      u.rightLeg.hip.rotation.set(-0.02, 0, 0.05); u.rightLeg.knee.rotation.set(-0.08, 0, 0); u.rightLeg.foot.rotation.set(0.06, 0, 0);
+      u.headPivot.rotation.set(0, Math.sin(timeSec * 1.1) * 0.06, 0);
+      if (u.ponyPivot) u.ponyPivot.rotation.x = 0.12 + br * 0.04;
+      if (u.ponyMid) u.ponyMid.rotation.x = 0.08 + br * 0.05;
+      return;
+    }
+
+    // ---- ANATOMICAL CONVENTIONS (Local -Z = Front) ----
+    // torsoPitch < 0 -> lean forward toward net; torsoPitch > 0 -> arch back
+    // shoulder.x > 0 -> arm forward (+1.57 horiz, +2.6 overhead)
+    // elbow.x    >= 0 -> anatomical forward flexion (NEVER negative)
+    // hip.x      > 0 -> thigh forward; hip.x < 0 -> thigh extended back
+    // knee.x     <= 0 -> anatomical backward flexion (NEVER positive)
+    const dirSign = isP1 ? 1 : -1;
+    const localVx = p.vx * dirSign;
+    const localVz = p.vz * dirSign; // negative = moving toward net (-Z)
+
+    // Authentic Real-Life Badminton Footwork Orientation:
+    // Moving backward turns body sideways (real chasse/crossover retreat), moving laterally banks naturally
+    const retreating = (localVz > 0.45 && p.moveSpeed > 0.55);
+    let moveTurn = 0;
+    if (retreating) moveTurn = -0.62 * hs;
+    else if (p.moveSpeed > 0.35) moveTurn = Math.max(-0.40, Math.min(0.40, -localVx * 0.065));
+    p.bodyYaw = lerp(p.bodyYaw || 0, moveTurn, 0.14);
+    mesh.position.set(p.x, p.y, p.z);
+    mesh.rotation.y = lerp(mesh.rotation.y, (isP1 ? 0 : Math.PI) + p.bodyYaw, 0.18);
+
+    const k = 0.24;
+    let pelvisY = 0.93 - p.crouch * 0.42;
+    let pelvisPitch = -0.08 + p.leanZ * dirSign * 0.62;
+    let pelvisRoll = p.leanX * dirSign * 0.85;
+    let torsoYaw = 0, torsoPitch = -0.18 - p.crouch * 0.44;
+
+    // Authentic Pro Ready Stance (wide athletic base, knees bent, racket centered at chest height)
+    let rShX = 0.80, rShZ = 0.26 * hs, rElX = 1.22, rWrX = -0.10, rWrY = 0, rWrZ = 0;
+    let fShX = 0.56, fShZ = -0.28 * hs - pelvisRoll * 0.6, fElX = 0.92;
+    let lHipX = 0.24 + p.crouch * 0.92, lHipZ = -0.11, lKneeX = -0.44 - p.crouch * 1.75;
+    let rHipX = 0.20 + p.crouch * 0.92, rHipZ = 0.11, rKneeX = -0.40 - p.crouch * 1.75;
+
+    // Split-step wide athletic load on opponent impact
+    if (p.splitStepTimer > 0) {
+      const ss = Math.sin((p.splitStepTimer / 0.22) * Math.PI);
+      lHipZ = -0.22 * ss - 0.10; rHipZ = 0.22 * ss + 0.10;
+      lKneeX = -0.64 * ss - 0.28; rKneeX = -0.64 * ss - 0.28;
+    }
+
+    const isServingHere = (state.match.phase === 'serve' && state.match.server === (isP1 ? 1 : 2));
+    if (isServingHere) {
+      if (p.serveStance.startsWith('bh')) {
+        pelvisY = 0.92; torsoYaw = 0.08 * hs; torsoPitch = -0.18;
+        rShX = 0.76; rShZ = -0.32 * hs; rElX = 1.24; rWrX = -0.34;
+        fShX = 0.96; fShZ = 0.26 * hs; fElX = 0.78;
+        rHipX = 0.30; rKneeX = -0.42; lHipX = -0.18; lKneeX = -0.24;
+      } else {
+        pelvisY = 0.91; torsoYaw = -0.70 * hs; torsoPitch = -0.14;
+        rShX = -0.48; rShZ = 0.36 * hs; rElX = 0.44; rWrX = 0.22;
+        fShX = 1.08; fShZ = 0.14 * hs; fElX = 0.32;
+        lHipX = 0.32; lKneeX = -0.44; rHipX = -0.24; rKneeX = -0.30;
+      }
+    } else if (p.diveTimer > 0) {
+      pelvisY = 0.36; pelvisPitch = -1.25; torsoPitch = -0.16;
+      rShX = 2.68; rShZ = 0.15 * hs; rElX = 0.14;
+      fShX = 2.15; fElX = 0.35;
+      lHipX = -0.38; lKneeX = -0.22; rHipX = -0.20; rKneeX = -0.32;
+    } else if (p.jumpTimer > 0) {
+      // Mid-air Jump Smash Arch & Scissor Kick
+      const jp = 1 - p.jumpTimer / 0.48;
+      pelvisY = 0.98;
+      torsoPitch = lerp(0.24, -0.26, jp);
+      torsoYaw = lerp(-0.82, 0.58, jp) * hs;
+      lHipX = lerp(0.58, -0.48, jp); lKneeX = -1.05;
+      rHipX = lerp(-0.52, 0.64, jp); rKneeX = -0.88;
+    } else if (p.lungeTimer > 0) {
+      // Deep Pro Net Lunge (racket leg drives forward, trailing leg drags with toe-drag)
+      pelvisY = 0.65; pelvisPitch = -0.18; torsoPitch = -0.32; torsoYaw = 0.30 * hs;
+      rHipX = 1.10; rKneeX = -1.16; lHipX = -0.74; lKneeX = -0.42;
+      rShX = 1.46; rShZ = 0.12 * hs; rElX = 0.18;
+      fShX = -0.72; fShZ = -0.60 * hs; fElX = 0.22;
+    } else if (p.moveSpeed > 0.30) {
+      const ph = p.runPhase, stride = Math.sin(ph), lift = Math.cos(ph), spdFactor = Math.min(1.18, p.moveSpeed / 4.6);
+      const latRatio = Math.min(1, Math.abs(localVx) / (p.moveSpeed + 0.01));
+      pelvisY = 0.91 + Math.abs(lift) * 0.055 * spdFactor - p.crouch * 0.32;
+      lHipX = stride * 0.80 * spdFactor * (1 - latRatio * 0.34) + 0.14;
+      lKneeX = -Math.max(0.16, (lift * 0.95 + 0.24) * spdFactor);
+      rHipX = -stride * 0.80 * spdFactor * (1 - latRatio * 0.34) + 0.14;
+      rKneeX = -Math.max(0.16, (-lift * 0.95 + 0.24) * spdFactor);
+      lHipZ = -0.10 - latRatio * (0.14 + Math.max(0, stride) * 0.18);
+      rHipZ = 0.10 + latRatio * (0.14 + Math.max(0, -stride) * 0.18);
+      fShX = 0.44 - stride * 0.58 * spdFactor; fElX = 0.84;
+      rShX = 0.78 + stride * 0.18 * spdFactor; rElX = 1.14;
+    } else {
+      const br = Math.sin(timeSec * 3.8 + (isP1 ? 0 : 1.7));
+      pelvisY = 0.90 + br * 0.018 - p.crouch * 0.38;
+      rShX = 0.80 + br * 0.04; rElX = 1.20;
+      fShX = 0.54 - br * 0.04; fElX = 0.88;
+    }
+
+    // ---- 4-PHASE REAL-LIFE BADMINTON KINETIC CHAIN ----
+    if (p.swingAnim > 0) {
+      const prog = 1 - p.swingAnim / 0.42;
+      if (p.swingType === 'bh_short' || p.swingType === 'bh_flick') {
+        rShX = lerp(0.76, 1.14, prog); rShZ = lerp(-0.32, -0.12, prog) * hs;
+        rElX = lerp(1.24, 0.52, prog); rWrX = lerp(-0.38, 0.52, prog);
+      } else if (p.swingType === 'fh_short' || p.swingType === 'fh_high') {
+        torsoYaw = lerp(-0.70, 0.46, prog) * hs;
+        rShX = lerp(-0.48, 1.54, prog); rElX = lerp(0.44, 0.22, prog); rWrX = lerp(0.24, -0.36, prog);
+      } else if (p.swingType === 'smash' || p.swingType === 'clear' || p.swingType === 'drop') {
+        if (prog < 0.22) {
+          // Phase 1: Trophy Coil & Racket Drop behind back
+          const t = prog / 0.22;
+          torsoYaw = lerp(-0.55, -0.92, t) * hs * p.swingSide;
+          torsoPitch = lerp(-0.04, 0.18, t);
+          rShX = lerp(2.10, 2.42, t); rShZ = lerp(0.32, 0.48, t) * hs;
+          rElX = lerp(1.30, 1.74, t); rWrX = lerp(-0.15, -0.50, t);
+          fShX = lerp(1.65, 2.08, t); fShZ = -0.22 * hs; fElX = 0.24;
+        } else if (prog < 0.46) {
+          // Phase 2: Explosive Hip/Core Uncoil, Elbow Extension & Forearm Pronation Snap
+          const t = (prog - 0.22) / 0.24;
+          torsoYaw = lerp(-0.92, 0.28, t) * hs * p.swingSide;
+          torsoPitch = lerp(0.18, -0.24, t);
+          rShX = lerp(2.42, 2.86, t); rShZ = lerp(0.48, 0.10, t) * hs;
+          rElX = lerp(1.74, 0.10, t);
+          rWrX = lerp(-0.50, 0.48, t); rWrY = lerp(-0.45, 0.55, t) * hs;
+          fShX = lerp(2.08, 0.15, t); fShZ = -0.42 * hs; fElX = lerp(0.24, 1.05, t);
+          // Rear-court scissor leg swap impulse
+          if (Math.abs(p.z) > 3.1 && p.jumpTimer <= 0) {
+            rHipX = lerp(-0.35, 0.45, t); lHipX = lerp(0.45, -0.35, t);
+          }
+        } else if (prog < 0.76) {
+          // Phase 3: Cross-body Follow-through
+          const t = (prog - 0.46) / 0.30;
+          torsoYaw = lerp(0.28, 0.70, t) * hs * p.swingSide;
+          torsoPitch = lerp(-0.24, -0.34, t);
+          rShX = lerp(2.86, 0.38, t); rShZ = lerp(0.10, -0.52, t) * hs;
+          rElX = lerp(0.10, 0.72, t); rWrX = lerp(0.48, 0.20, t); rWrY = 0.35 * hs;
+          fShX = lerp(0.15, -0.30, t); fShZ = -0.48 * hs; fElX = 0.85;
+        } else {
+          // Phase 4: Smooth Athletic Recovery
+          const t = (prog - 0.76) / 0.24;
+          torsoYaw = lerp(0.70, 0.0, t) * hs * p.swingSide;
+          torsoPitch = lerp(-0.34, -0.18, t);
+          rShX = lerp(0.38, 0.80, t); rShZ = lerp(-0.52, 0.26, t) * hs;
+          rElX = lerp(0.72, 1.20, t); rWrX = lerp(0.20, -0.10, t);
+          fShX = lerp(-0.30, 0.54, t); fShZ = -0.28 * hs; fElX = 0.88;
+        }
+      } else {
+        // Forehand / Backhand Net Lift / Tap
+        torsoYaw = lerp(-0.38, 0.46, prog) * hs * p.swingSide;
+        rShX = lerp(0.42, 1.58, Math.min(1, prog * 1.3));
+        rElX = lerp(0.56, 0.18, prog); rWrX = lerp(-0.30, 0.44, prog);
+      }
+    } else if (!isServingHere && (p.strokePrep === 'smash' || p.strokePrep === 'clear')) {
+      torsoYaw = -0.80 * hs; torsoPitch = 0.16;
+      rShX = 2.45; rShZ = 0.46 * hs; rElX = 1.66; rWrX = -0.38;
+      fShX = 2.04; fShZ = -0.22 * hs; fElX = 0.24;
+    } else if (!isServingHere && p.strokePrep === 'drop') {
+      torsoYaw = -0.60 * hs; torsoPitch = 0.08;
+      rShX = 2.24; rShZ = 0.38 * hs; rElX = 1.42;
+      fShX = 1.60; fShZ = -0.28 * hs; fElX = 0.34;
+    } else if (!isServingHere && p.strokePrep === 'net') {
+      torsoYaw = 0.28 * hs; torsoPitch = -0.28;
+      rShX = 1.26; rElX = 0.28; fShX = -0.38; fShZ = -0.48 * hs; fElX = 0.32;
+    }
+
+    // Clamp anatomical limits so joints NEVER invert
+    rElX = Math.max(0.08, rElX);
+    fElX = Math.max(0.08, fElX);
+    lKneeX = Math.min(-0.04, lKneeX);
+    rKneeX = Math.min(-0.04, rKneeX);
+
+    // Smooth interpolation
+    u.pelvis.position.y = lerp(u.pelvis.position.y, pelvisY, k);
+    u.pelvis.rotation.x = lerp(u.pelvis.rotation.x, pelvisPitch, k);
+    u.pelvis.rotation.z = lerp(u.pelvis.rotation.z, pelvisRoll, k);
+    u.torsoPivot.rotation.y = lerp(u.torsoPivot.rotation.y, torsoYaw, k);
+    u.torsoPivot.rotation.x = lerp(u.torsoPivot.rotation.x, torsoPitch, k);
+
+    u.racketArm.shoulder.rotation.x = lerp(u.racketArm.shoulder.rotation.x, rShX, 0.36);
+    u.racketArm.shoulder.rotation.z = lerp(u.racketArm.shoulder.rotation.z, rShZ, 0.32);
+    u.racketArm.elbow.rotation.x = lerp(u.racketArm.elbow.rotation.x, rElX, 0.36);
+    u.racketArm.wrist.rotation.x = lerp(u.racketArm.wrist.rotation.x, rWrX, 0.36);
+    u.racketArm.wrist.rotation.y = lerp(u.racketArm.wrist.rotation.y, rWrY, 0.36);
+
+    u.freeArm.shoulder.rotation.x = lerp(u.freeArm.shoulder.rotation.x, fShX, k);
+    u.freeArm.shoulder.rotation.z = lerp(u.freeArm.shoulder.rotation.z, fShZ, k);
+    u.freeArm.elbow.rotation.x = lerp(u.freeArm.elbow.rotation.x, fElX, k);
+
+    u.leftLeg.hip.rotation.x = lerp(u.leftLeg.hip.rotation.x, lHipX, k);
+    u.leftLeg.hip.rotation.z = lerp(u.leftLeg.hip.rotation.z, lHipZ, k);
+    u.leftLeg.knee.rotation.x = lerp(u.leftLeg.knee.rotation.x, lKneeX, k);
+    u.leftLeg.foot.rotation.x = lerp(u.leftLeg.foot.rotation.x, -(lHipX + lKneeX) * 0.55, k);
+
+    u.rightLeg.hip.rotation.x = lerp(u.rightLeg.hip.rotation.x, rHipX, k);
+    u.rightLeg.hip.rotation.z = lerp(u.rightLeg.hip.rotation.z, rHipZ, k);
+    u.rightLeg.knee.rotation.x = lerp(u.rightLeg.knee.rotation.x, rKneeX, k);
+    u.rightLeg.foot.rotation.x = lerp(u.rightLeg.foot.rotation.x, -(rHipX + rKneeX) * 0.55, k);
+
+    // Secondary hair physics
+    if (u.ponyPivot) {
+      const sway = 0.16 + p.moveSpeed * 0.08 + Math.sin(timeSec * 8.5) * 0.05;
+      u.ponyPivot.rotation.x = lerp(u.ponyPivot.rotation.x, sway, 0.22);
+      if (u.ponyMid) u.ponyMid.rotation.x = lerp(u.ponyMid.rotation.x, sway * 0.75 + Math.cos(timeSec * 8.5) * 0.06, 0.20);
+    }
+
+    // Active head tracking toward shuttlecock
+    const s = state.shuttle;
+    const lookYaw = Math.max(-0.55, Math.min(0.55, Math.atan2(s.x - p.x, (isP1 ? p.z - s.z : s.z - p.z) + 2) * (isP1 ? -1 : 1)));
+    const lookPitch = Math.max(-0.42, Math.min(0.42, (s.y - 1.55) * 0.14));
+    u.headPivot.rotation.y = lerp(u.headPivot.rotation.y, lookYaw, 0.16);
+    u.headPivot.rotation.x = lerp(u.headPivot.rotation.x, lookPitch, 0.16); // Positive pitch tilts face UP toward high shuttle!
+  }
+
+  function syncVisuals(timeSec) {
+    if (p1Mesh) animatePhysicsRig(p1Mesh, state.p1, true, timeSec);
+    if (p2Mesh) { p2Mesh.visible = (state.mode !== 'editor'); animatePhysicsRig(p2Mesh, state.p2, false, timeSec); }
+
+    const s = state.shuttle;
+    shuttleGroup.visible = (state.mode !== 'editor');
+    shuttleShadow.visible = (state.mode !== 'editor');
+    shuttleGroup.position.set(s.x, s.y, s.z);
+    if (s.active && Math.hypot(s.vx, s.vy, s.vz) > 0.2) shuttleGroup.lookAt(s.x + s.vx, s.y + s.vy, s.z + s.vz);
+    shuttleShadow.position.set(s.x, 0.016, s.z);
+    const sc = Math.max(0.45, 1.15 - s.y * 0.12); shuttleShadow.scale.set(sc, sc, 1);
+
+    if (s.active && s.hitBy === 2 && state.mode !== 'spectate' && state.mode !== 'attract' && state.mode !== 'editor') {
+      incomingMarker.visible = true; incomingMarker.position.set(s.targetX, 0.019, s.targetZ);
+      const pulse = 0.88 + Math.sin(timeSec * 9) * 0.14; incomingMarker.scale.set(pulse, pulse, 1);
+    } else incomingMarker.visible = false;
+
+    if ((touchAct.active || state.p1.chargeKey) && state.mode !== 'spectate' && state.mode !== 'attract' && state.mode !== 'editor') {
+      aimReticle.visible = true;
+      if (touchAct.kind === 'serve') {
+        const diagX = state.p1.x >= 0 ? -1.25 : 1.25;
+        aimReticle.position.set(Math.max(-2.45, Math.min(2.45, diagX + touchAct.swipeX * 0.95)), 0.024, (touchAct.type === 'bh_flick' || touchAct.type === 'fh_high') ? -6.0 : -2.3);
+      } else {
+        const ax = touchAct.active ? touchAct.swipeX : ((keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0));
+        const az = touchAct.active ? touchAct.swipeY : ((keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) - (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0));
+        const pos = computeRallyTarget(true, state.p1.chargeKey || touchAct.type, 0.6, state.p1.chargeShift, ax, az);
+        aimReticle.position.set(pos.tx, 0.024, pos.tz);
+      }
+    } else aimReticle.visible = false;
+
+    for (let i = TRAIL_LEN - 1; i > 0; i--) {
+      trailPositions[i * 3] = trailPositions[(i - 1) * 3]; trailPositions[i * 3 + 1] = trailPositions[(i - 1) * 3 + 1]; trailPositions[i * 3 + 2] = trailPositions[(i - 1) * 3 + 2];
+    }
+    trailPositions[0] = s.x; trailPositions[1] = s.y; trailPositions[2] = s.z;
+    trailGeo.attributes.position.needsUpdate = true;
+
+    crowdHeads.forEach(h => { h.position.y = h.userData.baseY + Math.abs(Math.sin(timeSec * (state.crowdTimer > 0 ? 14 : 2.3) + h.userData.phase)) * (state.crowdTimer > 0 ? 0.18 : 0.03); });
+    if (state.crowdTimer > 0) state.crowdTimer -= 0.016;
+
+    const isPortrait = window.innerHeight > window.innerWidth;
+    const camZ = isPortrait ? 13.8 : 10.6, camY = isPortrait ? 6.9 : 5.2;
+
+    if (state.mode === 'editor') {
+      // Spotlight Full-Body Turntable View (positioned in upper half above the editor sheet!)
+      camera.position.lerp(new THREE.Vector3(0, 1.32, 5.15), 0.14);
+      camera.lookAt(0, 0.86, 2.8);
+    } else if (state.mode === 'attract') {
+      const ang = timeSec * 0.14;
+      camera.position.set(Math.sin(ang) * 10.5, 5.8, Math.cos(ang) * 11.0);
+      camera.lookAt(0, 1.0, 0);
+    } else if (state.camMode === 0) {
+      camera.position.lerp(new THREE.Vector3(state.p1.x * 0.25, camY, camZ), 0.08);
+      camera.lookAt(state.p1.x * 0.12, 1.0, -0.8);
+    } else if (state.camMode === 1) {
+      const net = Math.abs(s.z) < 2.2 && s.active;
+      camera.position.lerp(net ? new THREE.Vector3(5.6, 3.8, 5.8) : new THREE.Vector3(s.x * 0.35, camY + 0.4, camZ - 0.3), 0.06);
+      camera.lookAt(s.x * 0.22, 1.15, s.z * 0.22);
+    } else {
+      camera.position.lerp(new THREE.Vector3(0, isPortrait ? 11.6 : 9.6, isPortrait ? 14.4 : 11.6), 0.08);
+      camera.lookAt(0, 0.3, -0.4);
+    }
+
+    document.getElementById('p1-mom-fill').style.width = Math.min(100, (state.p1.momentum / 3) * 100) + '%';
+  }
+
+  /* =========================================================
+     11. SCORING, HAWK-EYE & MATCH FLOW
+     ========================================================= */
+  function resolveShuttleLand() {
+    const s = state.shuttle; s.active = false; state.p1.queuedShot = null;
+    if (state.mode === 'practice' || state.mode === 'drill') {
+      if (state.mode === 'drill' && state.drill && !state.drill.zone && s.hitBy === 2) { state.drillProgress = 0; showCallout('漏球归零', ''); updatePracticeHUD(); }
+      state.match.rallyCount = 0; state.match.phaseTimer = 0.85; return;
+    }
+    state.lastRallyFrames = state.currentRallyFrames.slice();
+    const x = s.x, z = s.z, dSide = Math.abs(x) - 2.59, dBack = Math.abs(z) - 6.70;
+    const isOut = (dSide > 0) || (dBack > 0), closest = Math.max(dSide, dBack);
+    let winner = 1, reason = '';
+    if (s.hitBy === 1) {
+      if (z >= 0 || isOut) { winner = 2; reason = z >= 0 ? '下网' : '界外 OUT'; state.match.stats.p1UE++; }
+      else { winner = 1; reason = s.shotType === 'smash' ? '重杀得分' : '得分'; state.match.stats.p1Win++; }
+    } else {
+      if (z <= 0 || isOut) { winner = 1; reason = z <= 0 ? '对手下网' : '对手出界'; state.match.stats.p2UE++; }
+      else { winner = 2; reason = '对手得分'; state.match.stats.p2Win++; }
+    }
+    const mm = Math.round(Math.abs(closest) * 1000);
+    if (Math.abs(closest) < 0.28 && (state.mode === 'rival' || state.mode === 'ranked' || state.mode === 'spectate')) {
+      state.match.pendingCall = { winner, isOut, marginMm: mm, challenged: false };
+      showChallengePrompt(isOut, winner);
+    } else { state.match.pendingCall = null; hideChallengePrompt(); }
+    awardPoint(winner, reason);
+  }
+
+  function showChallengePrompt(isOut, winner) {
+    const bar = document.getElementById('challenge-prompt'), txt = document.getElementById('challenge-prompt-text');
+    const b1 = document.getElementById('btn-challenge-yes'), b2 = document.getElementById('btn-challenge-alt');
+    if (state.mode === 'spectate') { txt.textContent = '压线球投票'; b1.textContent = '界内'; b2.style.display = 'inline-block'; b2.textContent = '界外'; bar.classList.add('show'); }
+    else if (state.match.hawkEyeP1 > 0 && winner === 2) { txt.textContent = `压线判${isOut ? '出界' : '界内'}（剩${state.match.hawkEyeP1}次）`; b1.textContent = '鹰眼挑战'; b2.style.display = 'none'; bar.classList.add('show'); }
+  }
+  function hideChallengePrompt() { document.getElementById('challenge-prompt').classList.remove('show'); }
+
+  function triggerHawkEye(guess) {
+    const call = state.match.pendingCall; if (!call || call.challenged) return;
+    call.challenged = true; hideChallengePrompt(); state.paused = true;
+    document.getElementById('hawkeye-modal').classList.add('open');
+    const cv = document.getElementById('hawkeye-canvas'), ctx = cv.getContext('2d');
+    ctx.fillStyle = '#145340'; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(210, 0, 20, cv.height);
+    ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = 'bold 14px Inter, sans-serif';
+    ctx.fillText('界内 IN', 90, 32); ctx.fillText('界外 OUT', 280, 32);
+    const px = call.isOut ? 235 + Math.min(140, call.marginMm * 0.4) : 205 - Math.min(140, call.marginMm * 0.4);
+    ctx.beginPath(); ctx.ellipse(px, 105, 16, 12, 0, 0, Math.PI * 2);
+    ctx.fillStyle = call.isOut ? '#ff5c6c' : '#e4ff47'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+
+    const sub = document.getElementById('hawkeye-sub'), v = document.getElementById('hawkeye-verdict');
+    if (guess !== undefined) sub.textContent = ((guess === 'out') === call.isOut) ? '判断精准' : '略差毫厘';
+    else if (Math.random() < 0.35) { sub.textContent = '挑战成功，改判得分'; state.match.p2Pts = Math.max(0, state.match.p2Pts - 1); state.match.p1Pts++; updateScoreHUD(); }
+    else { state.match.hawkEyeP1 = Math.max(0, state.match.hawkEyeP1 - 1); sub.textContent = `维持原判，剩 ${state.match.hawkEyeP1} 次`; }
+    v.textContent = call.isOut ? `OUT · ${call.marginMm} mm` : `IN · ${call.marginMm} mm`;
+    v.style.color = call.isOut ? 'var(--danger)' : 'var(--lime)';
+    AudioSys.playWhistle(!call.isOut);
+  }
+
+  function awardPoint(winner, reason) {
+    const m = state.match;
+    if (winner === 1) m.p1Pts++; else m.p2Pts++;
+    m.server = winner; m.rallyCount = 0; AudioSys.playWhistle(winner === 1);
+    if (m.bestRally >= 5) { AudioSys.playClap(); state.crowdMood = Math.min(100, state.crowdMood + 8); }
+    showCallout(reason, `${String(m.p1Pts).padStart(2, '0')} : ${String(m.p2Pts).padStart(2, '0')}`);
+    if (state.mode === 'spectate') {
+      document.getElementById('spectate-ticker').textContent = `${winner === 1 ? state.spectateP1.name : state.spectateP2.name} 得分（${m.p1Pts}:${m.p2Pts}）`;
+      document.getElementById('spectate-mood').textContent = `热度 ${state.crowdMood}%`;
+    }
+    const maxCap = m.targetPts + 9;
+    const p1W = (m.p1Pts >= m.targetPts && m.p1Pts - m.p2Pts >= 2) || m.p1Pts >= maxCap;
+    const p2W = (m.p2Pts >= m.targetPts && m.p2Pts - m.p1Pts >= 2) || m.p2Pts >= maxCap;
+    if (p1W || p2W) {
+      if (p1W) m.p1Games++; else m.p2Games++;
+      const need = Math.ceil(m.bestOf / 2);
+      if (m.p1Games >= need || m.p2Games >= need) { m.phase = 'over'; updateScoreHUD(); setTimeout(() => showMatchReport(m.p1Games >= need), 900); return; }
+      else { m.p1Pts = 0; m.p2Pts = 0; m.hawkEyeP1 = 2; showCallout(p1W ? '拿下本局' : '对手赢下本局', `${m.p1Games} : ${m.p2Games}`); }
+    }
+    m.phase = 'between'; m.phaseTimer = 1.25; updateScoreHUD();
+  }
+
+  function setupServePosition() {
+    const m = state.match, rightBox = (m.server === 1 ? m.p1Pts : m.p2Pts) % 2 === 0;
+    state.p1.x = rightBox ? 1.05 : -1.05; state.p1.z = 2.45; state.p1.vx = 0; state.p1.vz = 0; state.p1.queuedShot = null;
+    state.p2.x = rightBox ? -1.05 : 1.05; state.p2.z = -2.45; state.p2.vx = 0; state.p2.vz = 0;
+    state.p1.aiDelay = 0.65; state.p2.aiDelay = 0.65; state.p1.serveStance = 'bh_short';
+    const srv = m.server === 1 ? state.p1 : state.p2;
+    state.shuttle.x = srv.x + (m.server === 1 ? 0.16 : -0.16); state.shuttle.y = 1.12; state.shuttle.z = srv.z + (m.server === 1 ? -0.32 : 0.32);
+    state.shuttle.active = false; m.phase = 'serve'; syncControlPhaseUI();
+  }
+
+  function showMatchReport(p1Won) {
+    if (state.mode === 'spectate') { showCallout(`${p1Won ? state.spectateP1.name : state.spectateP2.name} 获胜`, ''); setTimeout(() => startSpectate(state.spectateP1.id, state.spectateP2.id), 2200); return; }
+    state.paused = true;
+    const m = state.match;
+    document.getElementById('rep-title').textContent = p1Won ? '胜利' : '惜败';
+    document.getElementById('rep-title').style.color = p1Won ? 'var(--lime)' : 'var(--danger)';
+    document.getElementById('rep-score-line').textContent = `${profile.name} ${m.p1Games} (${m.p1Pts}) — ${state.rival.name} ${m.p2Games} (${m.p2Pts})`;
+    const u = document.getElementById('rep-unlock-banner'); u.style.display = 'none';
+    const nextBtn = document.getElementById('btn-rep-next');
+    if (nextBtn) nextBtn.style.display = 'none';
+    if (state.mode === 'rival' && p1Won) {
+      const ladder = getDivisionRivals();
+      const idx = ladder.findIndex(x => x.id === state.rival.id);
+      if (!profile.beatenRivals.includes(state.rival.id)) {
+        profile.beatenRivals.push(state.rival.id);
+        const nxt = ladder[idx + 1];
+        u.textContent = nxt ? `通关成功！解锁第 ${idx + 2} 关：${nxt.name}` : `恭喜登顶！已击败全部 ${ladder.length} 位对手`;
+        u.style.display = 'block';
+      }
+      if (nextBtn && idx >= 0 && idx + 1 < ladder.length) {
+        nextBtn.style.display = 'inline-block';
+        nextBtn.onclick = () => { document.getElementById('report-modal').classList.remove('open'); startRivalMatch(ladder[idx + 1].id); };
+      }
+    }
+    if (state.mode === 'ranked') {
+      const d = p1Won ? 24 : -18; profile.elo = Math.max(800, profile.elo + d); if (p1Won) profile.wins++; else profile.losses++;
+      u.textContent = `排位 ${d > 0 ? '+' + d : d} → ${profile.elo} (${getTier(profile.elo)})`; u.style.display = 'block';
+    }
+    saveProfile(); renderHomeCard();
+    document.getElementById('rep-stats-grid').innerHTML = `
+      <div class="dark-card"><div style="font-size:11px;color:var(--muted);">最高球速</div><div style="font-size:16px;font-weight:800;color:var(--lime);">${m.maxSpeed} km/h</div></div>
+      <div class="dark-card"><div style="font-size:11px;color:var(--muted);">最长多拍</div><div style="font-size:16px;font-weight:800;">${m.bestRally} 拍</div></div>
+    `;
+    document.getElementById('report-modal').classList.add('open');
+  }
+
+  /* =========================================================
+     12. INPUTS (JOYSTICK, SERVE/RALLY ORBS, EDITOR DRAG, KEYS)
+     ========================================================= */
+  const joyZone = document.getElementById('joy-zone'), joyKnob = document.getElementById('joy-knob'), JOY_MAX = 50;
+  joyZone.addEventListener('pointerdown', e => { e.preventDefault(); AudioSys.init(); joy.active = true; joy.id = e.pointerId; joyZone.setPointerCapture(e.pointerId); handleJoy(e); });
+  joyZone.addEventListener('pointermove', e => { if (joy.active && e.pointerId === joy.id) handleJoy(e); });
+  function endJoy(e) { if (!joy.active || e.pointerId !== joy.id) return; joy.active = false; joy.id = null; joy.dx = 0; joy.dy = 0; joyKnob.style.transform = 'translate(0px,0px)'; }
+  joyZone.addEventListener('pointerup', endJoy); joyZone.addEventListener('pointercancel', endJoy);
+  function handleJoy(e) {
+    const r = joyZone.getBoundingClientRect();
+    let dx = (e.clientX - (r.left + r.width / 2)) / JOY_MAX, dy = (e.clientY - (r.top + r.height / 2)) / JOY_MAX;
+    const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
+    joy.dx = dx; joy.dy = dy; joyKnob.style.transform = `translate(${dx * JOY_MAX}px, ${dy * JOY_MAX}px)`;
+  }
+
+  document.querySelectorAll('#serve-pad .orb-btn').forEach(btn => {
+    const sType = btn.getAttribute('data-serve');
+    btn.addEventListener('pointerdown', e => {
+      e.preventDefault(); AudioSys.init(); if (state.paused || state.match.phase !== 'serve' || state.match.server !== 1) return;
+      btn.setPointerCapture(e.pointerId);
+      touchAct.active = true; touchAct.id = e.pointerId; touchAct.kind = 'serve'; touchAct.type = sType;
+      touchAct.startX = e.clientX; touchAct.startY = e.clientY; touchAct.swipeX = 0; touchAct.swipeY = 0; touchAct.btnEl = btn;
+      btn.classList.add('holding'); state.p1.serveStance = sType;
+    });
+    btn.addEventListener('pointermove', e => {
+      if (!touchAct.active || e.pointerId !== touchAct.id) return;
+      touchAct.swipeX = Math.max(-1, Math.min(1, (e.clientX - touchAct.startX) / 48));
+      touchAct.swipeY = Math.max(-1, Math.min(1, (e.clientY - touchAct.startY) / 48));
+    });
+    function relS(e) {
+      if (!touchAct.active || e.pointerId !== touchAct.id) return;
+      btn.classList.remove('holding'); const ax = touchAct.swipeX, az = touchAct.swipeY;
+      touchAct.active = false; touchAct.id = null;
+      if (state.match.phase === 'serve' && state.match.server === 1) executeServe(1, sType, ax, az);
+    }
+    btn.addEventListener('pointerup', relS); btn.addEventListener('pointercancel', relS);
+  });
+
+  document.querySelectorAll('#rally-pad .orb-btn').forEach(btn => {
+    const shotType = btn.getAttribute('data-shot');
+    btn.addEventListener('pointerdown', e => {
+      e.preventDefault(); AudioSys.init(); if (state.paused || state.mode === 'spectate') return;
+      btn.setPointerCapture(e.pointerId);
+      touchAct.active = true; touchAct.id = e.pointerId; touchAct.kind = 'rally'; touchAct.type = shotType;
+      touchAct.startX = e.clientX; touchAct.startY = e.clientY; touchAct.swipeX = 0; touchAct.swipeY = 0; touchAct.btnEl = btn;
+      const mod = mobileShiftToggle || !!(keys['ShiftLeft'] || keys['ShiftRight']);
+      btn.classList.add('holding'); if (mod) btn.classList.add('mod');
+      state.p1.chargeKey = shotType; state.p1.chargeTime = 0; state.p1.chargeShift = mod; state.p1.strokePrep = shotType;
+    });
+    btn.addEventListener('pointermove', e => {
+      if (!touchAct.active || e.pointerId !== touchAct.id) return;
+      touchAct.swipeX = Math.max(-1, Math.min(1, (e.clientX - touchAct.startX) / 48));
+      touchAct.swipeY = Math.max(-1, Math.min(1, (e.clientY - touchAct.startY) / 48));
+    });
+    function relR(e) {
+      if (!touchAct.active || e.pointerId !== touchAct.id) return;
+      btn.classList.remove('holding', 'mod');
+      const ax = touchAct.swipeX, az = touchAct.swipeY, ct = state.p1.chargeTime, mod = state.p1.chargeShift;
+      touchAct.active = false; touchAct.id = null; state.p1.chargeKey = null; state.p1.chargeTime = 0;
+      if (state.match.phase === 'rally') {
+        const hit = executeRallyShot(1, shotType, ct, mod, ax, az);
+        if (!hit && profile.timing === 'assisted' && state.mode !== 'ranked' && state.shuttle.active && state.shuttle.hitBy === 2) {
+          state.p1.queuedShot = { type: shotType, shift: mod, aimX: ax, aimZ: az, charge: Math.max(0.28, ct), timer: 1.1 }; state.p1.strokePrep = shotType;
+        }
+      }
+    }
+    btn.addEventListener('pointerup', relR); btn.addEventListener('pointercancel', relR);
+  });
+
+  document.getElementById('m-shift').addEventListener('click', () => { AudioSys.init(); mobileShiftToggle = !mobileShiftToggle; document.getElementById('m-shift').classList.toggle('active', mobileShiftToggle); });
+  document.getElementById('m-lunge').addEventListener('click', () => {
+    AudioSys.init(); if (state.paused) return; const now = performance.now();
+    if (now - lastSpaceTap < 320) { state.p1.diveTimer = 0.54; showToast('鱼跃救球'); } else state.p1.lungeTimer = 0.38;
+    lastSpaceTap = now;
+  });
+
+  // 360° Turntable Drag in Character Editor
+  const edDrag = document.getElementById('ed-drag-zone');
+  let edDragging = false, edLastX = 0;
+  edDrag.addEventListener('pointerdown', e => { edDragging = true; edLastX = e.clientX; edDrag.setPointerCapture(e.pointerId); });
+  edDrag.addEventListener('pointermove', e => { if (!edDragging) return; state.editorYaw += (e.clientX - edLastX) * 0.012; edLastX = e.clientX; });
+  edDrag.addEventListener('pointerup', () => { edDragging = false; });
+
+  // Keyboard Support
+  const KEY_RALLY = { KeyJ: 'clear', KeyK: 'smash', KeyL: 'drop', KeyI: 'net' };
+  const KEY_SERVE = { KeyJ: 'bh_short', KeyK: 'bh_flick', KeyL: 'fh_short', KeyI: 'fh_high' };
+  window.addEventListener('keydown', e => {
+    AudioSys.init();
+    if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'SELECT')) return;
+    if (e.code === 'Escape' || e.code === 'KeyP') {
+      e.preventDefault();
+      if (state.mode === 'editor') closeEditor();
+      else if (!document.getElementById('menu-layer').classList.contains('hidden')) closeMenuToGame();
+      else openHome();
+      return;
+    }
+    if (state.paused) return;
+    if (e.code === 'Space' && !keys['Space']) {
+      e.preventDefault(); const now = performance.now();
+      if (now - lastSpaceTap < 280) state.p1.diveTimer = 0.54; else state.p1.lungeTimer = 0.38;
+      lastSpaceTap = now;
+    }
+    if (!keys[e.code] && KEY_RALLY[e.code]) {
+      if (state.match.phase === 'serve' && state.match.server === 1) executeServe(1, KEY_SERVE[e.code], 0, 0);
+      else { state.p1.chargeKey = KEY_RALLY[e.code]; state.p1.chargeTime = 0; state.p1.chargeShift = !!(keys['ShiftLeft'] || keys['ShiftRight'] || mobileShiftToggle); state.p1.strokePrep = KEY_RALLY[e.code]; }
+    }
+    keys[e.code] = true;
+  });
+  window.addEventListener('keyup', e => {
+    keys[e.code] = false;
+    if (state.paused || !KEY_RALLY[e.code] || state.p1.chargeKey !== KEY_RALLY[e.code]) return;
+    const ax = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+    const az = (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) - (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0);
+    const ct = state.p1.chargeTime, sh = state.p1.chargeShift, st = state.p1.chargeKey;
+    state.p1.chargeKey = null; state.p1.chargeTime = 0;
+    const hit = executeRallyShot(1, st, ct, sh, ax, az);
+    if (!hit && profile.timing === 'assisted' && state.mode !== 'ranked' && state.shuttle.active && state.shuttle.hitBy === 2) {
+      state.p1.queuedShot = { type: st, shift: sh, aimX: ax, aimZ: az, charge: Math.max(0.28, ct), timer: 1.1 }; state.p1.strokePrep = st;
+    }
+  });
+
+  /* =========================================================
+     13. MENU NAVIGATION, EDITOR & MODE LAUNCHERS
+     ========================================================= */
+  let preEditorMode = 'attract';
+
+  function updateScoreHUD() {
+    const m = state.match;
+    document.getElementById('p1-pts').textContent = String(m.p1Pts).padStart(2, '0');
+    document.getElementById('p2-pts').textContent = String(m.p2Pts).padStart(2, '0');
+    document.getElementById('p1-games').textContent = m.p1Games;
+    document.getElementById('p2-games').textContent = m.p2Games;
+    document.getElementById('p1-srv').classList.toggle('on', m.server === 1);
+    document.getElementById('p2-srv').classList.toggle('on', m.server === 2);
+  }
+  let cTimer = null;
+  function showCallout(main, sub) {
+    const mEl = document.getElementById('callout-main'), sEl = document.getElementById('callout-sub');
+    mEl.textContent = main; mEl.classList.add('show');
+    if (sub) { sEl.textContent = sub; sEl.classList.add('show'); } else sEl.classList.remove('show');
+    clearTimeout(cTimer); cTimer = setTimeout(() => { mEl.classList.remove('show'); sEl.classList.remove('show'); }, 1550);
+  }
+  let tTimer = null;
+  function showToast(msg) {
+    const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(tTimer); tTimer = setTimeout(() => t.classList.remove('show'), 1500);
+  }
+
+  function renderHomeCard() {
+    document.getElementById('home-p-name').textContent = profile.name;
+    document.getElementById('home-p-meta').textContent = `${getFlag(profile.nat)} ${profile.gender === 'female' ? '女单' : '男单'} · ${getTier(profile.elo)} ${profile.elo}`;
+    document.getElementById('ed-preview-name').textContent = profile.name;
+    document.getElementById('ranked-elo-badge').textContent = `ELO ${profile.elo}`;
+    drawPortraitAvatar(document.getElementById('home-avatar'), getP1Cfg());
+    drawPortraitAvatar(document.getElementById('ed-avatar'), getP1Cfg());
+    renderRivalsList();
+    renderLeaderboard();
+  }
+
+  function renderRivalsList() {
+    const ladder = getDivisionRivals();
+    const unlockedIdx = getUnlockedStageIndex();
+    const current = ladder[unlockedIdx];
+    const beatenCount = ladder.filter(r => profile.beatenRivals.includes(r.id)).length;
+
+    // Update Home Screen Next Challenger subtitle!
+    const homeNextEl = document.getElementById('home-next-stage');
+    if (homeNextEl && current) {
+      homeNextEl.textContent = beatenCount >= ladder.length
+        ? `全部 ${ladder.length} 关已称霸 · 自由重温`
+        : `第 ${unlockedIdx + 1}/${ladder.length} 关 · ${current.name}`;
+    }
+
+    document.getElementById('comp-title').textContent = profile.gender === 'female' ? '女单闯关阶梯' : '男单闯关阶梯';
+    document.getElementById('rivals-beaten-count').textContent = `${beatenCount}/${ladder.length}`;
+    const barFill = document.getElementById('ladder-bar-fill');
+    if (barFill) barFill.style.width = `${Math.round((beatenCount / ladder.length) * 100)}%`;
+
+    // Featured Current Challenger Card (Solo Squash progressive ladder style — one stage at a time!)
+    const slot = document.getElementById('next-challenger-slot');
+    if (slot && current) {
+      const stars = '★'.repeat(Math.min(5, Math.max(1, Math.ceil((unlockedIdx + 1) / 2.4)))) + '☆'.repeat(Math.max(0, 5 - Math.ceil((unlockedIdx + 1) / 2.4)));
+      const tagText = current.tierLabel ? `STAGE ${String(unlockedIdx + 1).padStart(2, '0')} · ${current.tierLabel}` : `STAGE ${String(unlockedIdx + 1).padStart(2, '0')} · WORLD #${current.rank}`;
+      slot.innerHTML = `
+        <div class="next-challenger-card">
+          <div class="nc-badge">${beatenCount >= ladder.length ? 'CHAMPION · 全部通关' : tagText}</div>
+          <div class="nc-body">
+            <canvas class="nc-av" id="nc-active-av" width="96" height="96"></canvas>
+            <div style="flex:1;">
+              <div class="nc-name">${getFlag(current.country)} ${current.name}</div>
+              <div class="nc-sub">${current.en}</div>
+              <div class="nc-stars">${stars}</div>
+            </div>
+            <button class="btn-orange" data-rival-id="${current.id}">VS 开打!</button>
+          </div>
+        </div>`;
+      drawPortraitAvatar(document.getElementById('nc-active-av'), current);
+      slot.querySelector('[data-rival-id]').addEventListener('click', () => startRivalMatch(current.id));
+    }
+
+    // Below featured card: show ONLY already-cleared stages (rematchable) + next locked silhouette (do NOT dump all 12!)
+    const grid = document.getElementById('rivals-grid');
+    let cardsHtml = '';
+    for (let i = 0; i < unlockedIdx; i++) {
+      const r = ladder[i];
+      const badge = r.tierLabel ? r.rank : `#${r.rank}`;
+      cardsHtml += `
+        <div class="dark-card">
+          <div class="rival-row-head">
+            <canvas class="rival-av" data-rav="${r.id}" width="64" height="64"></canvas>
+            <div>
+              <div style="font-size:14px;font-weight:800;">${getFlag(r.country)} ${r.name}</div>
+              <div style="font-size:11px;color:var(--muted);">★ 已击败 · 第 ${i + 1} 关</div>
+            </div>
+            <span class="rk-pill">${badge}</span>
+          </div>
+          <button class="btn-ghost" data-rival-id="${r.id}" style="padding:6px;">再次交手</button>
+        </div>`;
+    }
+    if (unlockedIdx + 1 < ladder.length) {
+      const nxt = ladder[unlockedIdx + 1];
+      const nxtLabel = nxt.tierLabel ? nxt.tierLabel : `WORLD #${nxt.rank}`;
+      cardsHtml += `
+        <div class="dark-card locked">
+          <div class="rival-row-head">
+            <div class="rival-av" style="display:flex;align-items:center;justify-content:center;font-size:18px;background:#cbd5e1;">🔒</div>
+            <div>
+              <div style="font-size:14px;font-weight:800;">第 ${unlockedIdx + 2} 关 · 神秘挑战者</div>
+              <div style="font-size:11px;color:var(--muted);">击败 ${current.name} 后解锁（${nxtLabel}）</div>
+            </div>
+          </div>
+        </div>`;
+    }
+    grid.innerHTML = cardsHtml;
+    grid.querySelectorAll('[data-rav]').forEach(cv => {
+      const r = ladder.find(x => x.id === cv.getAttribute('data-rav'));
+      if (r) drawPortraitAvatar(cv, r);
+    });
+    grid.querySelectorAll('[data-rival-id]').forEach(btn => btn.addEventListener('click', () => startRivalMatch(btn.getAttribute('data-rival-id'))));
+  }
+
+  function renderDrillsGrid() {
+    const grid = document.getElementById('drills-grid');
+    grid.innerHTML = DRILLS.map(d => `
+      <div class="dark-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-weight:700;">${d.name}</span>
+          <span class="rk-pill">${profile.clearedDrills.includes(d.id) ? '已通关' : '目标 ' + d.target}</span>
+        </div>
+        <button class="btn-ghost" data-drill-id="${d.id}">开始特训</button>
+      </div>`).join('');
+    grid.querySelectorAll('[data-drill-id]').forEach(b => b.addEventListener('click', () => startDrill(b.getAttribute('data-drill-id'))));
+  }
+
+  function renderLeaderboard() {
+    const rows = LEADERBOARD_SEED.concat([{ name: `${profile.name} (你)`, elo: profile.elo, w: profile.wins, l: profile.losses, isMe: true }]);
+    rows.sort((a, b) => b.elo - a.elo);
+    document.getElementById('leaderboard-body').innerHTML = rows.map((r, i) => `
+      <tr class="${r.isMe ? 'me' : ''}"><td>#${i + 1}</td><td>${r.name}</td><td>${getTier(r.elo)}</td><td>${r.w}/${r.l}</td><td>${r.elo}</td></tr>
+    `).join('');
+  }
+
+  function renderEditorSwatches() {
+    function buildSw(id, list, key) {
+      const el = document.getElementById(id);
+      el.innerHTML = list.map(c => `<div class="sw-dot ${profile[key] === c ? 'active' : ''}" style="background:${c}" data-c="${c}"></div>`).join('');
+      el.querySelectorAll('.sw-dot').forEach(d => d.addEventListener('click', () => {
+        profile[key] = d.getAttribute('data-c'); saveProfile(); renderEditorSwatches(); rebuildCharacterMeshes(); renderHomeCard();
+      }));
+    }
+    buildSw('sw-skin', SKIN_SWATCHES, 'skin');
+    buildSw('sw-hair', HAIR_SWATCHES, 'hair');
+    buildSw('sw-jersey', JERSEY_SWATCHES, 'jersey');
+    buildSw('sw-accent', ACCENT_SWATCHES, 'accent');
+    buildSw('sw-shorts', SHORTS_SWATCHES, 'shorts');
+    buildSw('sw-shoe', SHOE_SWATCHES, 'shoeColor');
+    buildSw('sw-racket', RACKET_SWATCHES, 'racketColor');
+  }
+
+  function openHome(subPanelId) {
+    state.paused = true;
+    document.getElementById('report-modal').classList.remove('open');
+    document.getElementById('editor-overlay').classList.remove('open');
+    document.getElementById('menu-layer').classList.remove('hidden');
+    document.getElementById('hud').classList.add('hidden');
+    document.getElementById('mobile-controls').classList.add('hidden');
+    document.getElementById('spectate-bar').classList.remove('show');
+    document.getElementById('nav-resume').style.display = (state.mode !== 'attract' && state.mode !== 'editor') ? 'flex' : 'none';
+    renderHomeCard(); renderDrillsGrid();
+    showSubPanel(subPanelId || null);
+  }
+
+  function showSubPanel(panelId) {
+    document.querySelectorAll('.sub-panel').forEach(p => p.classList.remove('open'));
+    if (panelId) {
+      document.getElementById('home-rail').classList.add('hidden');
+      document.getElementById('panel-' + panelId).classList.add('open');
+    } else {
+      document.getElementById('home-rail').classList.remove('hidden');
+    }
+  }
+
+  function closeMenuToGame() {
+    if (state.mode === 'attract') return;
+    document.getElementById('menu-layer').classList.add('hidden');
+    document.getElementById('hud').classList.remove('hidden');
+    if (state.mode === 'spectate') document.getElementById('spectate-bar').classList.add('show');
+    else document.getElementById('mobile-controls').classList.remove('hidden');
+    state.paused = false;
+  }
+
+  function openEditor() {
+    preEditorMode = state.mode;
+    state.mode = 'editor'; state.paused = false; state.editorYaw = Math.PI;
+    document.getElementById('menu-layer').classList.add('hidden');
+    document.getElementById('hud').classList.add('hidden');
+    document.getElementById('mobile-controls').classList.add('hidden');
+    document.getElementById('editor-overlay').classList.add('open');
+    rebuildCharacterMeshes(); renderEditorSwatches();
+  }
+  function closeEditor() {
+    state.mode = preEditorMode;
+    document.getElementById('editor-overlay').classList.remove('open');
+    rebuildCharacterMeshes();
+    openHome();
+  }
+
+  function resetCore(targetPts, bestOf) {
+    state.p1 = makePlayerState(true); state.p2 = makePlayerState(false);
+    state.match = {
+      p1Pts: 0, p2Pts: 0, p1Games: 0, p2Games: 0, targetPts, bestOf, server: 1,
+      rallyCount: 0, bestRally: 0, maxSpeed: 0, hawkEyeP1: 2, phase: 'serve', phaseTimer: 0, pendingCall: null,
+      stats: { p1Win: 0, p1UE: 0, p2Win: 0, p2UE: 0 }
+    };
+    state.windX = 0; state.replaying = false; state.lastRallyFrames = []; state.currentRallyFrames = [];
+    targetZoneMesh.visible = false;
+    document.getElementById('hud-speed').textContent = '0'; document.getElementById('hud-rally').textContent = '0';
+    hideChallengePrompt();
+  }
+
+  function startRivalMatch(rivalId, seedCode) {
+    const r = getAllRivals().find(x => x.id === rivalId) || getDivisionRivals()[0];
+    state.mode = 'rival'; state.rival = r;
+    resetCore(parseInt(document.getElementById('opt-points').value, 10) || 11, parseInt(document.getElementById('opt-games').value, 10) || 1);
+    if (seedCode) { const h = seedCode.split('').reduce((a, c) => a + c.charCodeAt(0), 0); applyCourtTheme(h % COURTS.length); state.windX = ((h % 7) - 3) * 0.22; }
+    document.getElementById('hud-mode-label').textContent = seedCode ? `ROOM ${seedCode}` : (r.tierLabel ? `STAGE ${r.stage} · ${r.tierLabel}` : `WORLD #${r.rank}`);
+    document.getElementById('p1-name-hud').textContent = profile.name; document.getElementById('p1-nat').textContent = profile.nat;
+    document.getElementById('p2-name-hud').textContent = r.name; document.getElementById('p2-nat').textContent = r.country;
+    rebuildCharacterMeshes(); setupServePosition(); updateScoreHUD(); updatePracticeHUD(); closeMenuToGame();
+  }
+
+  function startRankedMatch() {
+    const list = getDivisionRivals();
+    state.mode = 'ranked'; state.rival = list[Math.min(list.length - 1, Math.max(0, Math.floor((1550 - profile.elo) / 45)))];
+    resetCore(11, 3);
+    document.getElementById('hud-mode-label').textContent = `RANKED · ${getTier(profile.elo)}`;
+    document.getElementById('p1-name-hud').textContent = profile.name; document.getElementById('p1-nat').textContent = profile.nat;
+    document.getElementById('p2-name-hud').textContent = state.rival.name; document.getElementById('p2-nat').textContent = state.rival.country;
+    rebuildCharacterMeshes(); setupServePosition(); updateScoreHUD(); updatePracticeHUD(); closeMenuToGame();
+  }
+
+  function startPractice(type) {
+    state.mode = 'practice'; state.practiceType = type; state.drill = null; state.drillProgress = 0; state.drillAttempts = 0;
+    resetCore(99, 1);
+    document.getElementById('hud-mode-label').textContent = 'PRACTICE';
+    document.getElementById('p1-name-hud').textContent = profile.name; document.getElementById('p1-nat').textContent = profile.nat;
+    document.getElementById('p2-name-hud').textContent = '发球机'; document.getElementById('p2-nat').textContent = 'BOT';
+    rebuildCharacterMeshes(); updateScoreHUD(); updatePracticeHUD(); closeMenuToGame(); feedFromMachine();
+  }
+
+  function startDrill(drillId) {
+    const d = DRILLS.find(x => x.id === drillId) || DRILLS[0];
+    state.mode = 'drill'; state.drill = d; state.drillProgress = 0; state.drillAttempts = 0;
+    resetCore(99, 1);
+    document.getElementById('hud-mode-label').textContent = d.name;
+    document.getElementById('p1-name-hud').textContent = profile.name; document.getElementById('p1-nat').textContent = profile.nat;
+    document.getElementById('p2-name-hud').textContent = '发球机'; document.getElementById('p2-nat').textContent = 'BOT';
+    if (d.zone) { targetZoneMesh.visible = true; targetZoneMesh.position.set(d.zone.x, 0.02, d.zone.z); const sc = d.zone.r / 1.35; targetZoneMesh.scale.set(sc, sc, 1); }
+    rebuildCharacterMeshes(); updateScoreHUD(); updatePracticeHUD(); closeMenuToGame(); feedFromMachine();
+  }
+
+  function startSpectate(id1, id2) {
+    const all = getAllRivals();
+    state.mode = 'spectate'; state.spectateP1 = all.find(r => r.id === id1) || MEN_TOP10[0]; state.spectateP2 = all.find(r => r.id === id2) || MEN_TOP10[1];
+    resetCore(11, 1); state.camMode = 1;
+    document.getElementById('hud-mode-label').textContent = 'LIVE';
+    document.getElementById('p1-name-hud').textContent = state.spectateP1.name; document.getElementById('p1-nat').textContent = state.spectateP1.country;
+    document.getElementById('p2-name-hud').textContent = state.spectateP2.name; document.getElementById('p2-nat').textContent = state.spectateP2.country;
+    document.getElementById('spectate-ticker').textContent = `${state.spectateP1.name} VS ${state.spectateP2.name}`;
+    rebuildCharacterMeshes(); setupServePosition(); updateScoreHUD(); updatePracticeHUD(); closeMenuToGame();
+  }
+
+  // Wire Menu & Editor Events
+  document.getElementById('nav-resume').addEventListener('click', closeMenuToGame);
+  document.getElementById('nav-computer').addEventListener('click', () => showSubPanel('computer'));
+  document.getElementById('nav-online').addEventListener('click', () => showSubPanel('online'));
+  document.getElementById('nav-practice').addEventListener('click', () => showSubPanel('practice'));
+  document.getElementById('nav-player').addEventListener('click', openEditor);
+  document.getElementById('open-player-card').addEventListener('click', openEditor);
+  document.getElementById('nav-settings').addEventListener('click', () => showSubPanel('settings'));
+  document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', () => showSubPanel(null)));
+  document.getElementById('ed-back').addEventListener('click', closeEditor);
+
+  document.querySelectorAll('#ed-tabs .ed-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('#ed-tabs .ed-tab').forEach(t => t.classList.toggle('active', t === tab));
+      document.querySelectorAll('.ed-pane').forEach(p => p.classList.toggle('active', p.id === 'ed-' + tab.getAttribute('data-ed')));
+    });
+  });
+
+  document.getElementById('btn-quick-ai').addEventListener('click', () => {
+    const list = getDivisionRivals(); startRivalMatch(list[getUnlockedStageIndex()].id);
+  });
+  document.querySelectorAll('[data-practice]').forEach(b => b.addEventListener('click', () => startPractice(b.getAttribute('data-practice'))));
+  document.getElementById('btn-start-ranked').addEventListener('click', startRankedMatch);
+  document.getElementById('btn-start-spectate').addEventListener('click', () => startSpectate(document.getElementById('spec-p1').value, document.getElementById('spec-p2').value));
+  document.getElementById('btn-gen-code').addEventListener('click', () => {
+    const ch = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 6; i++) c += ch[Math.floor(Math.random() * ch.length)];
+    document.getElementById('room-code-input').value = c;
+  });
+  document.getElementById('btn-join-code').addEventListener('click', () => {
+    const c = document.getElementById('room-code-input').value.trim().toUpperCase();
+    if (c.length < 4) { showToast('请输入6位房间码'); return; }
+    const list = getDivisionRivals(); startRivalMatch(list[c.charCodeAt(0) % list.length].id, c);
+  });
+
+  // HUD & Modal Buttons
+  document.getElementById('btn-menu').addEventListener('click', () => openHome());
+  document.getElementById('btn-cam').addEventListener('click', () => { state.camMode = (state.camMode + 1) % 3; showToast(['后场视角', '导播视角', '高空视角'][state.camMode]); });
+  document.getElementById('btn-slow').addEventListener('click', () => { state.slowMo = !state.slowMo; document.getElementById('btn-slow').classList.toggle('active', state.slowMo); });
+  document.getElementById('btn-replay').addEventListener('click', () => { if (!state.lastRallyFrames.length) { showToast('暂无录像'); return; } state.replaying = true; state.replayIdx = 0; });
+  function toggleMute() {
+    profile.muted = !profile.muted;
+    document.getElementById('btn-mute').textContent = profile.muted ? '声:关' : '声:开';
+    document.getElementById('set-mute-btn').textContent = profile.muted ? '音效：关闭' : '音效：开启';
+    saveProfile();
+  }
+  document.getElementById('btn-mute').addEventListener('click', toggleMute);
+  document.getElementById('set-mute-btn').addEventListener('click', toggleMute);
+
+  document.getElementById('btn-challenge-yes').addEventListener('click', () => triggerHawkEye(state.mode === 'spectate' ? 'in' : undefined));
+  document.getElementById('btn-challenge-alt').addEventListener('click', () => triggerHawkEye('out'));
+  document.getElementById('btn-hawkeye-close').addEventListener('click', () => { document.getElementById('hawkeye-modal').classList.remove('open'); state.paused = false; });
+
+  document.getElementById('spec-clap').addEventListener('click', () => { AudioSys.playClap(); state.crowdTimer = 1.1; state.crowdMood = Math.min(100, state.crowdMood + 4); document.getElementById('spectate-mood').textContent = `热度 ${state.crowdMood}%`; });
+  document.getElementById('spec-c1').addEventListener('click', () => { AudioSys.playClap(); state.crowdTimer = 0.9; document.getElementById('spectate-ticker').textContent = `${state.spectateP1.name} 加油！`; });
+  document.getElementById('spec-c2').addEventListener('click', () => { AudioSys.playClap(); state.crowdTimer = 0.9; document.getElementById('spectate-ticker').textContent = `${state.spectateP2.name} 加油！`; });
+  document.getElementById('spec-cam').addEventListener('click', () => { state.camMode = (state.camMode + 1) % 3; });
+  document.getElementById('spec-exit').addEventListener('click', () => openHome('online'));
+
+  document.getElementById('btn-rep-rematch').addEventListener('click', () => { document.getElementById('report-modal').classList.remove('open'); if (state.mode === 'ranked') startRankedMatch(); else startRivalMatch(state.rival.id); });
+  document.getElementById('btn-rep-menu').addEventListener('click', () => openHome());
+
+  // Live Character Customization Listeners
+  document.getElementById('cust-name').addEventListener('input', e => { profile.name = e.target.value.trim() || 'Player'; saveProfile(); renderHomeCard(); });
+  document.getElementById('cust-gender').addEventListener('change', e => {
+    profile.gender = e.target.value;
+    if (profile.gender === 'female' && profile.hairStyle === 'short') profile.hairStyle = 'pony';
+    if (profile.gender === 'male' && profile.hairStyle === 'pony') profile.hairStyle = 'short';
+    document.getElementById('cust-hairstyle').value = profile.hairStyle;
+    state.rival = getDivisionRivals()[0]; saveProfile(); rebuildCharacterMeshes(); renderHomeCard();
+  });
+  document.getElementById('cust-nat').addEventListener('change', e => { profile.nat = e.target.value; saveProfile(); rebuildCharacterMeshes(); renderHomeCard(); });
+  document.getElementById('cust-eyes').addEventListener('change', e => { profile.eyes = e.target.value; saveProfile(); rebuildCharacterMeshes(); renderHomeCard(); });
+  document.getElementById('cust-mouth').addEventListener('change', e => { profile.mouth = e.target.value; saveProfile(); rebuildCharacterMeshes(); renderHomeCard(); });
+  document.getElementById('cust-hairstyle').addEventListener('change', e => { profile.hairStyle = e.target.value; saveProfile(); rebuildCharacterMeshes(); renderHomeCard(); });
+  document.getElementById('cust-acc').addEventListener('change', e => { profile.acc = e.target.value; saveProfile(); rebuildCharacterMeshes(); renderHomeCard(); });
+  document.getElementById('cust-pattern').addEventListener('change', e => { profile.pattern = e.target.value; saveProfile(); rebuildCharacterMeshes(); });
+  document.getElementById('cust-body').addEventListener('change', e => { profile.bodyScale = parseFloat(e.target.value) || 1.0; saveProfile(); rebuildCharacterMeshes(); });
+  document.getElementById('cust-hand').addEventListener('change', e => { profile.leftHanded = (e.target.value === 'left'); saveProfile(); rebuildCharacterMeshes(); });
+  document.getElementById('cust-eyecolor').addEventListener('change', e => { profile.eyeColor = e.target.value; saveProfile(); rebuildCharacterMeshes(); renderHomeCard(); });
+  document.getElementById('cust-facial').addEventListener('change', e => { profile.facial = e.target.value; saveProfile(); rebuildCharacterMeshes(); renderHomeCard(); });
+  document.getElementById('set-timing').addEventListener('change', e => { profile.timing = e.target.value; saveProfile(); });
+  document.getElementById('set-court').addEventListener('change', e => applyCourtTheme(parseInt(e.target.value, 10) || 0));
+
+  /* =========================================================
+     14. INIT & LOOP
+     ========================================================= */
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  let lastTime = performance.now();
+  function animate(now) {
+    requestAnimationFrame(animate);
+    let dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    if (state.slowMo) dt *= 0.45;
+    if (!state.paused || state.mode === 'attract') stepPhysics(dt);
+    syncVisuals(now / 1000);
+    renderer.render(scene, camera);
+  }
+
+  window.onload = function() {
+    const natSel = document.getElementById('cust-nat');
+    natSel.innerHTML = NATIONS.map(n => `<option value="${n.code}">${n.flag} ${n.name}</option>`).join('');
+    natSel.value = profile.nat;
+    document.getElementById('cust-name').value = profile.name;
+    document.getElementById('cust-gender').value = profile.gender;
+    document.getElementById('cust-eyes').value = profile.eyes;
+    document.getElementById('cust-mouth').value = profile.mouth;
+    document.getElementById('cust-hairstyle').value = profile.hairStyle;
+    document.getElementById('cust-acc').value = profile.acc;
+    document.getElementById('cust-pattern').value = profile.pattern;
+    document.getElementById('cust-body').value = Number(profile.bodyScale || 1.0).toFixed(2);
+    document.getElementById('cust-hand').value = profile.leftHanded ? 'left' : 'right';
+    document.getElementById('cust-eyecolor').value = profile.eyeColor || '#231812';
+    document.getElementById('cust-facial').value = profile.facial || 'none';
+    document.getElementById('set-timing').value = profile.timing;
+    document.getElementById('btn-mute').textContent = profile.muted ? '声:关' : '声:开';
+    document.getElementById('set-mute-btn').textContent = profile.muted ? '音效：关闭' : '音效：开启';
+
+    const all = getAllRivals();
+    const sOpts = all.map(r => `<option value="${r.id}">${r.gender === 'female' ? '女单' : '男单'}#${r.rank} ${r.name}</option>`).join('');
+    document.getElementById('spec-p1').innerHTML = sOpts; document.getElementById('spec-p2').innerHTML = sOpts;
+    document.getElementById('spec-p1').value = 'antonsen'; document.getElementById('spec-p2').value = 'kunlavut';
+
+    state.rival = getDivisionRivals()[0];
+    applyCourtTheme(profile.courtIdx);
+    rebuildCharacterMeshes();
+    renderHomeCard();
+    renderDrillsGrid();
+    setupServePosition();
+    updateScoreHUD();
+    requestAnimationFrame(animate);
+  };
+})();
+</script>
+</body>
+</html>
